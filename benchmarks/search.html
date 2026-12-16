@@ -29,16 +29,16 @@ const catalog = new Map([
 ])
 const seed = Number(params.get("seed")) >>> 0
 let count = 0
-let first = null
-const mark = () => { first ??= performance.now() }
+let expanded = null
+const inputs = []
 expand.hidden = params.get("scene") !== "delayed"
 form.hidden = !expand.hidden
 expand.onclick = () => {
-  mark()
+  expanded = performance.now()
   expand.hidden = true
   setTimeout(() => { form.hidden = false }, 180 + ((seed * 7919) % 321))
 }
-input.oninput = () => { if (input.value) mark() }
+input.oninput = () => { if (input.value) inputs.push([input.value, performance.now()]) }
 form.onsubmit = event => {
   event.preventDefault()
   const term = input.value.trim()
@@ -57,7 +57,7 @@ form.onsubmit = event => {
   }, 80)
 }
 window.readTrial = () => ({
-  count, first, query: results.dataset.query,
+  count, expanded, inputs, query: results.dataset.query,
   titles: Array.from(results.children, item => item.textContent)
 })
 </script></html>

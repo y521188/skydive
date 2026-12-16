@@ -19,3 +19,8 @@ def verdict(expected, snapshot, *, timed_out=False):
     if snapshot.get("titles") != CATALOG[expected]:
         return "wrong_result"
     return "ok"
+
+
+def first_input(expected, snapshot):
+    """Ignore unrelated text. Completion and expansion have separate clocks."""
+    return next((at for value, at in snapshot["inputs"] if value == expected), None)
