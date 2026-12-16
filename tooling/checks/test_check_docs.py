@@ -32,3 +32,28 @@ class DocumentTests(unittest.TestCase):
     def test_missing_reviewer(self):
         (self.root / REVIEWER).unlink()
         self.assertIn(f"Missing: {REVIEWER}", problems(self.root))
+
+    def write_reviewer(self, options=""):
+        (self.root / REVIEWER).write_text(
+            'name = "acceptance_reviewer"\n'
+            'description = "Independent review"\n'
+            'developer_instructions = "Read only"\n' + options,
+            encoding="utf-8",
+        )
+
+    def test_reviewer_can_inherit_model_and_effort(self):
+        self.write_reviewer()
+        self.assertEqual(list(problems(self.root)), [])
+
+    def test_reviewer_still_requires_instructions(self):
+        (self.root / REVIEWER).write_text(
+            'name = "acceptance_reviewer"\ndescription = "Independent review"\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(list(problems(self.root)), ["Reviewer missing developer_instructions"])
+
+    def test_explicit_review_options_must_be_nonempty_strings(self):
+        for field, value in (("model", '"  "'), ("model_reasoning_effort", "3")):
+            with self.subTest(field=field):
+                self.write_reviewer(f"{field} = {value}\n")
+                self.assertIn(f"Invalid reviewer option: {field}", problems(self.root))
