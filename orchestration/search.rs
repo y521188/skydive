@@ -1,4 +1,4 @@
-use crate::contracts::{Action, Observation, State};
+use crate::contracts::{Action, Observation, Reason, State, VERSION};
 
 #[derive(Default)]
 pub struct Task {
@@ -12,35 +12,38 @@ impl Task {
         matches!(self.previous, Some(Action::Done | Action::Stop))
     }
 
-    pub fn advance(&mut self, obs: &Observation) -> (Action, &'static str) {
+    pub fn advance(&mut self, obs: &Observation) -> (Action, Reason) {
         let (action, reason) = self.decide(obs);
         self.previous = Some(action);
         self.step += 1;
         (action, reason)
     }
 
-    fn decide(&mut self, obs: &Observation) -> (Action, &'static str) {
+    fn decide(&mut self, obs: &Observation) -> (Action, Reason) {
         use Action::*;
         use State::*;
         if self.finished() || obs.state == Cancel {
-            return (Stop, "cancelled_or_finished");
+            return (Stop, Reason::CancelledOrFinished);
         }
-        if obs.version != 1 || obs.step != self.step || obs.task.is_empty() || obs.target.is_empty()
+        if obs.version != VERSION
+            || obs.step != self.step
+            || obs.task.is_empty()
+            || obs.target.is_empty()
         {
-            return (Stop, "invalid_observation");
+            return (Stop, Reason::InvalidObservation);
         }
         let current = (obs.task.clone(), obs.target.clone());
         if self.binding.get_or_insert_with(|| current.clone()) != &current {
-            return (Stop, "binding_changed");
+            return (Stop, Reason::BindingChanged);
         }
         let action = match (self.previous, obs.state) {
             (None, Closed) => Expand,
             (None | Some(Expand), Ready) => Fill,
             (Some(Fill), Filled) => Submit,
             (Some(Submit), Results) => Done,
-            _ => return (Stop, "unexpected_state"),
+            _ => return (Stop, Reason::UnexpectedState),
         };
-        (action, "ok")
+        (action, Reason::Ok)
     }
 }
 
@@ -52,7 +55,7 @@ mod tests {
 
     fn sample(step: u32, state: State) -> Observation {
         Observation {
-            version: 1,
+            version: VERSION,
             task: "a".into(),
             target: "b".into(),
             step,

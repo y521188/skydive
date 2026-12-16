@@ -29,3 +29,25 @@ pub enum Action {
     Done,
     Stop,
 }
+
+pub const VERSION: u8 = 1;
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    Ok,
+    CancelledOrFinished,
+    InvalidObservation,
+    BindingChanged,
+    UnexpectedState,
+}
+
+#[derive(Serialize)]
+pub struct Reply {
+    pub version: u8,
+    pub task: String,
+    pub target: String,
+    pub step: u32,
+    pub action: Action,
+    pub reason: Reason,
+}
