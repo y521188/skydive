@@ -40,9 +40,12 @@ def problems(root: Path):
             role = tomllib.load(stream)
         if role.get("name") != "acceptance_reviewer":
             yield "Unexpected reviewer name"
-        for field in ("description", "model", "developer_instructions"):
+        for field in ("description", "developer_instructions"):
             if not role.get(field):
                 yield f"Reviewer missing {field}"
+        for field in ("model", "model_reasoning_effort"):
+            if field in role and (not isinstance(role[field], str) or not role[field].strip()):
+                yield f"Invalid reviewer option: {field}"
 
     pages = [root / name for name in ROOT_DOCS]
     pages.extend((root / "docs").rglob("*.md"))
