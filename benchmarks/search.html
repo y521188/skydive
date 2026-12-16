@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8">
+<title>Skydive · 搜索测试页</title>
+<style>
+body { margin: 10vh auto; max-width: 640px; font: 18px system-ui; color: #183249 }
+button,input { font: inherit; padding: 10px; margin: 6px; border-radius: 6px }
+button { background: #154b67; color: white; border: 0 }
+</style>
+<h1>本地唱片架</h1>
+<p>测试曲库 · 不联网</p>
+<button id="open" hidden>展开搜索</button>
+<form hidden>
+  <input type="search" aria-label="歌手" required autocomplete="off">
+  <button type="submit">查找</button>
+</form>
+<p role="status"></p>
+<ol aria-label="曲目"></ol>
+<script>
+const params = new URLSearchParams(location.search)
+const form = document.querySelector("form")
+const input = document.querySelector("input")
+const expand = document.querySelector("#open")
+const statusLine = document.querySelector('[role="status"]')
+const results = document.querySelector("ol")
+const catalog = new Map([
+  ["周杰伦", ["晴天", "七里香"]],
+  ["陈奕迅", ["十年", "孤勇者"]],
+  ["王菲", ["红豆", "如愿"]]
+])
+const seed = Number(params.get("seed")) >>> 0
+let count = 0
+let first = null
+const mark = () => { first ??= performance.now() }
+expand.hidden = params.get("scene") !== "delayed"
+form.hidden = !expand.hidden
+expand.onclick = () => {
+  mark()
+  expand.hidden = true
+  setTimeout(() => { form.hidden = false }, 180 + ((seed * 7919) % 321))
+}
+input.oninput = () => { if (input.value) mark() }
+form.onsubmit = event => {
+  event.preventDefault()
+  const term = input.value.trim()
+  count++
+  results.replaceChildren()
+  statusLine.textContent = "正在查询"
+  setTimeout(() => {
+    const songs = catalog.get(term) ?? []
+    results.replaceChildren(...songs.map(title => {
+      const row = document.createElement("li")
+      row.textContent = title
+      return row
+    }))
+    statusLine.textContent = term + " · " + songs.length + " 首"
+    results.dataset.query = term
+  }, 80)
+}
+window.readTrial = () => ({
+  count, first, query: results.dataset.query,
+  titles: Array.from(results.children, item => item.textContent)
+})
+</script></html>
