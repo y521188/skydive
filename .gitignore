@@ -1,0 +1,27 @@
+# Private settings, local recordings and traces
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+local.properties
+/monitoring/data/
+/benchmarks/runs/
+/benchmarks/reports/
+/recordings/
+
+# Build products and machine-specific metadata
+target/
+build/
+.dart_tool/
+.gradle/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+.idea/
+.vscode/
+.DS_Store
