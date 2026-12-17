@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { EventEmitter, once } = require('node:events')
+const { once } = require('node:events')
 const { pathToFileURL } = require('node:url')
 const { attachEdge, EdgeHost } = require('../dist/edge')
 const { withPage } = require('../dist/page')
@@ -9,7 +9,8 @@ const timed = () => AbortSignal.timeout(15000)
 const visit = (host, fn, signal = timed()) => withPage(site, signal, fn, undefined, host)
 
 test('prewarm and reuse the process but discard all page state', async t => {
-  const ctx = new EventEmitter()
+  let unload
+  const ctx = { effect(setup) { unload = setup() } }
   const marks = []
   const host = attachEdge(ctx, true, name => marks.push(name))
   t.after(() => host.dispose())
@@ -24,7 +25,7 @@ test('prewarm and reuse the process but discard all page state', async t => {
     assert.equal(await page.evaluate(() => localStorage.getItem('previous')), null)
   })
   const disconnected = once(first, 'disconnected', { signal: timed() })
-  ctx.emit('dispose')
+  await unload()
   await disconnected
   await assert.rejects(visit(host, async () => {}), /host_closed/)
 })
@@ -62,4 +63,23 @@ test('disposing during startup prevents entering the page', async () => {
   const result = visit(host, async () => { called = true })
   await Promise.all([host.dispose(), assert.rejects(result)])
   assert.equal(called, false)
+})
+
+test('unloading an active host cancels before cleanup and prevents checkout', async () => {
+  let unload
+  const ctx = { effect(setup) { unload = setup() } }
+  assert.equal(attachEdge({ on() {} }, true), undefined)
+  const host = attachEdge(ctx)
+  const ready = Promise.withResolvers()
+  const work = visit(host, async page => {
+    ready.resolve(page)
+    await page.waitForEvent('close')
+  }, host.signal)
+  const rejection = assert.rejects(work)
+  const page = await ready.promise
+  const cleanup = unload()
+  assert.equal(host.signal.aborted, true)
+  await Promise.all([cleanup, rejection])
+  assert.equal(page.isClosed(), true)
+  await assert.rejects(visit(host, async () => {}), /host_closed/)
 })

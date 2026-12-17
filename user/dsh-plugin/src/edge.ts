@@ -96,11 +96,11 @@ export class EdgeHost {
   }
 }
 
-export function attachEdge(ctx: { on?: (event: 'dispose', fn: () => Promise<void>) => unknown },
+export function attachEdge(ctx: { effect?: (setup: () => () => Promise<void>) => unknown },
                            prewarm = false, mark?: Mark) {
-  if (!ctx.on) return
+  if (!ctx.effect) return
   const host = new EdgeHost()
-  ctx.on('dispose', () => host.dispose())
+  ctx.effect(() => () => host.dispose())
   if (prewarm) host.prewarm(mark)
   return host
 }

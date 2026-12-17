@@ -8,7 +8,7 @@ export const name = 'skydive-search'
 export const inject = ['tools']
 
 interface Host {
-  on?: (event: 'dispose', fn: () => Promise<void>) => unknown
+  effect?: (setup: () => () => Promise<void>) => unknown
   tools: { register(tool: ReturnType<typeof searchTool>): void }
 }
 

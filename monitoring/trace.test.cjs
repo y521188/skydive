@@ -6,6 +6,7 @@ const { observe } = require('./trace.cjs')
 
 test('one first chunk, no content or capture after disposal', () => {
   const ctx = new EventEmitter()
+  ctx.effect = setup => { ctx.unload = setup() }
   const lines = []
   const mark = observe(ctx, line => lines.push(line))
   const request = { method: 'POST', path: 'private' }
@@ -16,7 +17,7 @@ test('one first chunk, no content or capture after disposal', () => {
   }
   mark('private')
   mark('rust_reply', 'private')
-  ctx.emit('dispose')
+  ctx.unload()
   mark('tool')
   channel('undici:request:create').publish({ request })
   assert.deepEqual(lines.map(line => line.split(' ')[1]),
@@ -26,7 +27,8 @@ test('one first chunk, no content or capture after disposal', () => {
 
 test('unavailable diagnostic sink cannot block dispatch', () => {
   const ctx = new EventEmitter()
+  ctx.effect = setup => { ctx.unload = setup() }
   const mark = observe(ctx, () => { throw Error('closed') })
   assert.doesNotThrow(() => mark('tool'))
-  ctx.emit('dispose')
+  ctx.unload()
 })
