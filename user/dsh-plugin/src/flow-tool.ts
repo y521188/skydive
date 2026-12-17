@@ -4,6 +4,7 @@ import type { EdgeHost } from './edge'
 import { edgeFlow, type EdgeFlow } from './edge-flow'
 import { windowsFlow, type WindowsFlow } from './windows-flow'
 import { instructions, planLines } from './planner'
+import { acquireStopKey } from './stop-key'
 
 export type Target = EdgeFlow | WindowsFlow | 'demo'
 type Selection = { provider: string; model: string; reasoningEffort?: string }
@@ -35,7 +36,7 @@ function target(config: Target): EdgeFlow | WindowsFlow {
   throw Error('invalid_target')
 }
 
-function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: EdgeHost, stream = false) {
+function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: EdgeHost, stream = false, stopKey = false) {
   const scope = target(config)
   const { read, set, click } = scope
   if (stream && scope.kind !== 'edge') throw Error('stream_requires_isolated_page')
@@ -57,7 +58,8 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
       const text = args?.[input]
       if (busy || typeof text !== 'string' || !text.trim() || text.length > 32767 ||
           Object.keys(args).some(k => k !== input)) throw Error('invalid_or_busy')
-      const signal = AbortSignal.any([call.signal, lifetime, AbortSignal.timeout(30000)])
+      const stop = new AbortController()
+      const signal = AbortSignal.any([call.signal, lifetime, stop.signal, AbortSignal.timeout(30000)])
       signal.throwIfAborted()
       const discover = scope.kind === 'windows' && scope.executable && text === 'DISCOVER'
       if (!discover && scope.kind === 'windows' && (set.length || click.length)) {
@@ -65,7 +67,10 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
         if (!['workspace-write','danger-full-access'].includes(mode)) throw Error('native_write_denied')
       }
       busy = true
+      let release: (() => Promise<void>) | undefined
       try {
+        if (stopKey) release = await acquireStopKey(stop, signal)
+        signal.throwIfAborted()
         if (discover && scope.kind === 'windows') return JSON.stringify(await windowsFlow(scope, null, signal))
         const chunks = stream ? generate(ctx, call, syntax, text, signal) :
           (async function* () { yield text + '\n' })()
@@ -75,10 +80,12 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
         return JSON.stringify({steps})
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
+        if (message === 'stop_key_unavailable') throw Error('stop_key_unavailable: do not retry')
         if (/^flow_(cancelled|timeout|rejected): \d+ verified, (no_pending_write|write_unknown): do not retry \[(input|validation|adapter)\]$/.test(message))
           throw Error(message)
         throw Error(signal.aborted ? 'flow_aborted: do not retry' : 'flow_failed: do not retry')
       } finally {
+        await release?.()
         busy = false
       }
     },
@@ -97,8 +104,8 @@ async function* generate(ctx: FlowHost, call: Call, syntax: string, text: string
   yield* planLines(stream, signal)
 }
 
-export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream = false) {
+export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream = false, stopKey = false) {
   const lifetime = new AbortController()
   ctx.effect?.(() => async () => lifetime.abort())
-  ctx.tools.register(flowTool(ctx, config, lifetime.signal, host, stream))
+  ctx.tools.register(flowTool(ctx, config, lifetime.signal, host, stream, stopKey))
 }
