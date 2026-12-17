@@ -10,7 +10,7 @@ const home = mkdtempSync(join(tmpdir(),'skydive-flow-'))
 const plugin = resolve(process.argv[3] || join(__dirname,'..'))
 const profile = JSON.parse(execFileSync(process.execPath, [join(plugin,'profile.cjs')]))
 const insert = profile.at(-1).insert
-insert[0].config = {flow:'demo'}
+insert[0].config = {flow:'demo', streamPlan:process.argv.includes('--stream')}
 insert.push({ id:'offline', name:join(__dirname,'flow-model.cjs').replaceAll('\\','/') })
 const file = join(home,'flow.yml')
 writeFileSync(file, JSON.stringify([{id:'agent-default-model',config:{provider:'offline',model:'offline'}},
