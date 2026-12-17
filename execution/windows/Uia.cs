@@ -26,9 +26,19 @@ class Uia {
             new PropertyCondition(AutomationElement.NameProperty, title));
         AutomationElement selected = null;
         foreach (AutomationElement item in windows) {
-            if (!Matches(item.Current.ProcessId)) continue;
+            var candidate = item;
+            if (item.Current.ClassName == "ApplicationFrameWindow") {
+                // The frame belongs to ApplicationFrameHost. Bind only the app's
+                // own uniquely titled CoreWindow, never the shared shell process.
+                var cores = item.FindAll(TreeScope.Children, new PropertyCondition(
+                    AutomationElement.ClassNameProperty, "Windows.UI.Core.CoreWindow"));
+                if (cores.Count != 1 || cores[0].Current.Name != title || item.Current.IsOffscreen)
+                    throw new InvalidOperationException();
+                candidate = cores[0];
+            }
+            if (!Matches(candidate.Current.ProcessId)) continue;
             if (selected != null) throw new InvalidOperationException();
-            selected = item;
+            selected = candidate;
         }
         if (selected == null || selected.Current.IsOffscreen ||
             (window != null && (selected.Current.ProcessId != pid || !Automation.Compare(window, selected))))
