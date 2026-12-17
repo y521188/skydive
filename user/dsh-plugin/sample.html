@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>本地示例</title>
+<form><input type="search" aria-label="关键词"><button>搜索</button></form><ol></ol>
+<script>
+const books = ['Rust 程序设计', 'Rust 异步编程', 'Python 入门', 'Python 测试', 'Flutter 应用']
+document.querySelector('form').onsubmit = e => {
+  e.preventDefault()
+  const keyword = document.querySelector('input').value.trim().toLowerCase()
+  const list = books.filter(title => title.toLowerCase().includes(keyword))
+  for (const text of list.length ? list : ['无匹配']) {
+    const li = document.createElement('li')
+    li.textContent = text
+    document.querySelector('ol').append(li)
+  }
+}
+</script></html>

@@ -1,0 +1,26 @@
+# Windows DSH 单次搜索
+
+模型给出关键词，Rust 进程根据页面状态决定下一步。插件在独立的无头 Edge 中展开或等待输入框、填写、提交一次，再读回最多 20 条标题。仅适合受信任、自包含、原地更新结果的本地 HTML。不会接管已有浏览器、桌面应用或登录会话。
+
+在 Windows x64 安装 Edge、Node.js 22 以上、Rust MSVC 工具链与 C++ 构建工具。在仓库根目录执行以下命令。
+
+```powershell
+Set-Location user/dsh-plugin
+npm ci
+npm run build
+npm test
+npm pack --ignore-scripts
+```
+
+可在本目录用临时补丁试用，要求 DSH CLI 已配置可用模型。命令会发起一次真实请求。将下列最后一行的提示词单独复制到已加载插件的 DSH 也可以。
+
+```powershell
+$entry = (Resolve-Path ./dist/index.js).Path.Replace('\','/')
+$patch = Join-Path $env:TEMP ("skydive-" + [guid]::NewGuid() + ".yml")
+ConvertTo-Json -InputObject @(@{insert=@(@{id="skydive-search";name=$entry})}) -Depth 6 | Set-Content -Encoding utf8 $patch
+dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive_search 搜索 Rust，按顺序返回前两本书。工具不可用则停止。"
+```
+
+内置示例应返回《Rust 程序设计》和《Rust 异步编程》。解压 npm 包后也可在 package 目录运行 `npm install --omit=dev --ignore-scripts` 再用上述补丁。取消试用只需下次启动时去掉补丁。
+
+仅宿主可设置 `config.site`，其中 `url` 为本地盘的 file URL，`input`、`submit`、`results` 和可选的 `open` 为 CSS 选择器。页面需监听 input 事件并在提交后一次性展示结果。不要配置含私人数据或有外部副作用的页面，关键词和标题会交给模型。工具限时 20 秒，取消会阻止后续派发。提交已派发且无法确认时会报告结果未知，请勿重试。
