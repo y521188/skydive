@@ -12,7 +12,10 @@ export type Scope = {
 export type EdgeFlow = Scope & { kind: 'edge'; url: string }
 
 export function permits(scope: Scope, [op, key]: Command) {
-  if (op === 'click') return scope.click.some(c => c.key === key && scope.read.includes(c.check))
+  if (op === 'click') {
+    const rules = scope.click.filter(c => c.key === key)
+    return rules.length === 1 && scope.read.includes(rules[0].check)
+  }
   return (op === 'set' ? scope.set : scope.read).includes(key)
 }
 

@@ -32,6 +32,8 @@ test('verified Edge flow observes delayed changes, never repeats the click', () 
 
 test('replacement, unconfigured click, duplicates and changed document fail before click', () => visit(async (page, signal) => {
   await assert.rejects(runPage(page, scope, ['["click","other"]\n'], signal))
+  const conflict = { ...scope, click:[{key:'save',check:'topic',equals:''}, ...scope.click] }
+  await assert.rejects(runPage(page, conflict, ['["click","save"]\n'], signal))
   for (const mode of ['replace','duplicate','navigate']) {
     async function* change() {
       yield '["read","state"]\n'
