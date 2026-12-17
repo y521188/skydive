@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Frame } from '../dist/protocol'
 
-export type Command = ['read' | 'click', string] | ['set' | 'wait', string, string]
+export type Command = ['read' | 'click', string] | ['set' | 'wait' | 'watch', string, string]
 export type Dispatch = (command: Command, signal: AbortSignal) => Promise<string>
 
 async function* completeLines(chunks: AsyncIterable<string>) {

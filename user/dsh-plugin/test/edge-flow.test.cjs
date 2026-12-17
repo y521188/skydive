@@ -30,6 +30,13 @@ test('verified Edge flow observes delayed changes, never repeats the click', () 
   assert.equal(await page.evaluate(() => window.calls), 1)
 }))
 
+test('watch returns an unknown changed value and rejects out-of-scope controls', () => visit(async (page, signal) => {
+  await page.evaluate(() => setTimeout(() => { document.querySelector('#state').textContent = 'updated' }, 350))
+  const [result] = await runPage(page, scope, ['["watch","state","pending"]\n'], signal)
+  assert.equal(result.value, 'updated')
+  await assert.rejects(runPage(page, scope, ['["watch","topic","x"]\n'], signal))
+}))
+
 test('replacement, unconfigured click, duplicates and changed document fail before click', () => visit(async (page, signal) => {
   await assert.rejects(runPage(page, scope, ['["click","other"]\n'], signal))
   const conflict = { ...scope, click:[{key:'save',check:'topic',equals:'denied'}, ...scope.click] }

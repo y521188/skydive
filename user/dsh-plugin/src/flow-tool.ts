@@ -36,7 +36,8 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
   const { read, set, click } = scope
   if (stream && scope.kind !== 'edge') throw Error('stream_requires_isolated_page')
   const syntax = 'Use ["set","id","value"], ["click","id"], ["wait","id","expected"], ["read","id"]. ' +
-    'Click automatically verifies its check. Scope ' + JSON.stringify({read,set,click})
+    '["watch","id","previous"] waits for a different value. Click automatically verifies its check. Scope ' +
+    JSON.stringify({read,set,click})
   const input = stream ? 'goal' : 'plan'
   let busy = false
   return {
