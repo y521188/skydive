@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$Desktop, [string]$Plugin = (Join-Path $PSScriptRoot '..'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 $element = [Windows.Automation.AutomationElement]
 $scope = [Windows.Automation.TreeScope]
 $path = Join-Path (Get-AppxPackage Microsoft.WindowsCalculator).InstallLocation 'CalculatorApp.exe'
