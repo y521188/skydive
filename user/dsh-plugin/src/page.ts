@@ -57,16 +57,36 @@ export class SearchPage implements SearchPort {
     if (!query.trim() || query.length > 128) throw Error('invalid_query')
   }
 
+  // Poll once per render frame. Locator retries back off past the instant
+  // delayed controls become usable. Never dispatch from this observation.
+  private async visible(selector: string, unique: boolean) {
+    const result = await this.page.waitForFunction(({ selector, url, unique }) => {
+      if (location.href !== url) return 'target_changed'
+      const nodes = document.querySelectorAll(selector)
+      if (unique && nodes.length > 1) return 'ambiguous_target'
+      const node = nodes[0]
+      if (!node?.checkVisibility({ visibilityProperty: true })) return false
+      const rect = node.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && 'ready'
+    }, { selector, url: this.site.url, unique }, { polling: 'raf', timeout: 4000 })
+    try {
+      const status = await result.jsonValue()
+      if (status !== 'ready') throw Error(String(status))
+    } finally {
+      await result.dispose()
+    }
+  }
+
   async observe(): Promise<State> {
     const { page, site } = this
     if (page.url() !== site.url) throw Error('target_changed')
     if (this.dispatched) {
-      await page.locator(site.results).first().waitFor()
+      await this.visible(site.results, false)
       return this.state = 'results'
     }
     const input = page.locator(site.input)
-    const closed = !!site.open && !await input.isVisible() && await page.locator(site.open).isVisible()
-    if (!closed) await input.waitFor()
+    const closed = !this.controls && !!site.open && !await input.isVisible() && await page.locator(site.open).isVisible()
+    if (!closed) await this.visible(site.input, true)
     this.controls = await page.evaluateHandle(({ site, closed, filled }) => {
       const input = document.querySelector<HTMLInputElement>(site.input)
       if (filled && input !== filled.input) throw Error('target_changed')
