@@ -5,7 +5,7 @@ mkdirSync('dist', {recursive: true})
 copyFileSync('../../target/release/skydive-exec.exe', 'dist/skydive-exec.exe')
 
 // Generate the binding for this small, flat Rust contract. Unknown types fail the build.
-const source = readFileSync('../../contracts/search.rs', 'utf8')
+const source = ['search', 'flow'].map(name => readFileSync('../../contracts/' + name + '.rs', 'utf8')).join('\n')
 const version = Number(source.match(/pub const VERSION: u8 = (\d+);/)[1])
 const types = { u8: 'number', u32: 'number', String: 'string' }
 let declarations = 'export const VERSION: ' + version + '\n'
