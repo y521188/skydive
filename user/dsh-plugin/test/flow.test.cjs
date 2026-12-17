@@ -33,6 +33,19 @@ test('no incomplete, malformed, oversized or repeated action reaches the adapter
   }
 })
 
+test('diagnostics distinguish producer, validation and adapter without exposing payloads', async () => {
+  const fail = () => { throw Error('private') }
+  async function* badStream() { fail() }
+  for (const [lines, phase] of [[badStream(),'input'], [chunks('private\n'),'validation'], [chunks(read),'adapter']]) {
+    await assert.rejects(runFlow(lines, fail, AbortSignal.timeout(5000)), error => {
+      assert.equal(error.phase, phase)
+      assert.ok(error.message.endsWith('[' + phase + ']'))
+      assert.doesNotMatch(error.message, /private/)
+      return true
+    })
+  }
+})
+
 test('stop after readback preserves verified prefix and distinguishes timeout', async () => {
   for (const reason of ['cancelled', 'timeout']) {
     const stop = new AbortController()

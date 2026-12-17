@@ -108,6 +108,8 @@ dsh headless --patch $patch --permission-mode read-only -
 
 从插件目录运行 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe" . --native` 可验证 DSH 和 UIA 的完整链路。脚本会创建独立 WPF 窗口，用离线模型和独立的 workspace-write 测试会话填写 A42、点击保存、读回状态。不会更改日常权限。
 
+执行中断时，错误末尾的 `[input]` 表示等待或解析输入流时中断，`[validation]` 表示 Rust 校验阶段，`[adapter]` 表示平台适配器执行或验证阶段。该标记不包含指令内容，不能判断已派发的操作是否生效。
+
 ## 本地先搜
 
 生成专用补丁时用 `node ./profile.cjs --local-first` 代替 `node ./profile.cjs --resident`，其余启动命令相同。这个选项已包含常驻模式。原来的常驻补丁继续走模型。
