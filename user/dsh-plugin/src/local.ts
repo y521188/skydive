@@ -12,11 +12,17 @@ export interface LocalIntent {
 // A dedicated line of user input only. Never parse a title, conversation,
 // or a partial model delta as an instruction.
 export function parseSearch(text: string): LocalIntent | undefined {
-  const match = /^(?:请)?(?:在测试页)?搜索(?: +([\p{Script=Latin}\d][\p{Script=Latin}\d_+#.-]*)| *「([^「」]+)」)(，返回前两(?:条|首曲名|本书))?$/u.exec(text)
-  if (!match || match[0] !== text) return
-  const query = match[1] ?? match[2]
+  const prefix = /^(?:请)?(?:帮我)?(?:在测试页)?(?:搜索(?:一下)?|搜一下|搜一搜)/u.exec(text)
+  if (!prefix) return
+  const suffix = /[，,] *返回前([1-9]|1\d|20|[一二两三四五六七八九十])(?:条|首曲名|本书)$/u.exec(text)
+  const term = text.slice(prefix[0].length, suffix?.index)
+  const match = /^(?: +([\p{Script=Latin}\d][\p{Script=Latin}\d_+#.-]*)| *(?:「([^「」]+)」|“([^“”]+)”|"([^"]+)"))$/u.exec(term)
+  if (!match) return
+  const query = match[1] ?? match[2] ?? match[3] ?? match[4]
   if (query !== query.trim() || !query || query.length > 128 || /[\p{C}\p{Zl}\p{Zp}]/u.test(query)) return
-  return { query, limit: match[3] ? 2 : 20 }
+  const count = suffix?.[1].replace('两', '二') ?? '20'
+  const limit = Number(count) || '一二三四五六七八九十'.indexOf(count) + 1
+  return { query, limit }
 }
 
 interface Batch {

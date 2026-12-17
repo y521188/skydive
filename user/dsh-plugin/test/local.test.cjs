@@ -18,6 +18,29 @@ test('local-first is opt-in and anchored to a single explicit command', () => {
     assert.equal(parseSearch(line), undefined, line)
 })
 
+test('common search phrases preserve literal text and bound the title count', () => {
+  for (const [line, query, limit] of [
+    ['请帮我在测试页搜一下“Rust 入门”，返回前3本书', 'Rust 入门', 3],
+    ['搜一搜 "王菲", 返回前一首曲名', '王菲', 1],
+    ['帮我搜索一下 C++，返回前十条', 'C++', 10],
+    ['搜索“书，返回前两条”', '书，返回前两条', 20],
+    ['搜索「"双引号"」', '"双引号"', 20],
+  ]) assert.deepEqual(parseSearch(line), {query, limit}, line)
+  for (let limit = 1; limit <= 20; limit++)
+    assert.deepEqual(parseSearch('搜一下 Rust，返回前' + limit + '条'), {query:'Rust', limit})
+})
+
+test('ambiguous or compound requests dispatch neither a tool nor a model', async () => {
+  const { log, run } = fixture()
+  for (const line of [
+    '帮我搜一下 刚才那个', '不要帮我搜索一下 Rust', '搜一下 王菲', '搜一搜 Rust 或 Go',
+    '搜一下“猫”或“狗”', '帮我搜索一下 "猫" 然后打开', '搜一下“猫"', '搜一下「猫”',
+    '搜一下“”', '搜一下" Rust"', '搜一下“Rust\nGo”', '搜一下 Rust，返回前0条',
+    '搜一下 Rust，返回前21条', '搜一下 Rust，返回前01条', '搜一下 Rust，返回前两条再删除',
+  ]) await assert.rejects(run(line), {search:'rejected'}, line)
+  assert.deepEqual(log, [])
+})
+
 function fixture(change = '') {
   const gate = new Gate()
   const controller = new AbortController()
@@ -57,6 +80,12 @@ test('local result is data, model requires explicit selection, ordinary mode unc
   assert.equal(await run('模型：查找 Rust'), 'model answer')
   assert.equal(await run('搜索 Rust', false), 'model answer')
   assert.deepEqual(log.slice(1), ['model:查找 Rust','model','model:搜索 Rust','model'])
+})
+
+test('a requested count slices one verified result in order', async () => {
+  const { log, run } = fixture()
+  assert.equal(await run('帮我搜一下“Rust 编程”，返回前1本书'), '搜索 其他')
+  assert.deepEqual(log, ['Rust 编程'])
 })
 
 test('no fallback on denial, changed binding, cancellation, unknown or tampered result', async () => {
