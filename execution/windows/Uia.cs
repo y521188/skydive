@@ -12,14 +12,52 @@ class Uia {
     static AutomationElement window;
     static int pid;
     static string title;
+    static string executable;
+
+    static bool Matches(int processId) {
+        if (executable == null) return processId == pid;
+        using (var proc = Process.GetProcessById(processId)) {
+            return String.Equals(proc.MainModule.FileName, executable, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     static AutomationElement Locate() {
-        var windows = AutomationElement.RootElement.FindAll(TreeScope.Children, new AndCondition(
-            new PropertyCondition(AutomationElement.ProcessIdProperty, pid),
-            new PropertyCondition(AutomationElement.NameProperty, title)));
-        if (windows.Count != 1 || windows[0].Current.IsOffscreen ||
-            (window != null && !Automation.Compare(window, windows[0]))) throw new InvalidOperationException();
-        return windows[0];
+        var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.NameProperty, title));
+        AutomationElement selected = null;
+        foreach (AutomationElement item in windows) {
+            if (!Matches(item.Current.ProcessId)) continue;
+            if (selected != null) throw new InvalidOperationException();
+            selected = item;
+        }
+        if (selected == null || selected.Current.IsOffscreen ||
+            (window != null && (selected.Current.ProcessId != pid || !Automation.Compare(window, selected))))
+            throw new InvalidOperationException();
+        return selected;
+    }
+
+    static void Discover() {
+        var walker = TreeWalker.ControlViewWalker;
+        var queue = new Queue<AutomationElement>();
+        queue.Enqueue(window);
+        var controls = new List<object>();
+        int remaining = 128;
+        while (queue.Count > 0 && remaining > 0) {
+            var parent = queue.Dequeue();
+            for (var el = walker.GetFirstChild(parent); el != null && remaining > 0; el = walker.GetNextSibling(el)) {
+                remaining--;
+                var info = el.Current;
+                if (info.ProcessId != pid || info.ControlType == ControlType.Window ||
+                    info.ControlType == ControlType.TitleBar || info.IsPassword || info.IsOffscreen) continue;
+                queue.Enqueue(el);
+                var id = info.AutomationId;
+                var name = info.Name;
+                if (String.IsNullOrEmpty(id) || id.Length > 48 || name.Length > 160) continue;
+                controls.Add(new { id, name, type = info.ControlType.ProgrammaticName });
+            }
+        }
+        Locate();
+        Console.WriteLine(json.Serialize(new { controls, truncated = remaining == 0 }));
     }
 
     static AutomationElement Control(string id) {
@@ -89,10 +127,21 @@ class Uia {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         try {
             var binding = json.Deserialize<string[]>(Console.ReadLine());
-            pid = Int32.Parse(binding[0]);
+            if (binding.Length == 3) {
+                executable = binding[0];
+                if (String.IsNullOrWhiteSpace(executable)) return 1;
+            } else {
+                pid = Int32.Parse(binding[0]);
+                if (pid <= 0) return 1;
+            }
             title = binding[1];
-            if (pid <= 0 || String.IsNullOrWhiteSpace(title)) return 1;
+            if (String.IsNullOrWhiteSpace(title)) return 1;
             window = Locate();
+            pid = window.Current.ProcessId;
+            if (binding.Length == 3 && binding[2] == "discover") {
+                Discover();
+                return 0;
+            }
             string line;
             while ((line = Console.ReadLine()) != null) {
                 Console.WriteLine(json.Serialize(Run(json.Deserialize<string[]>(line))));

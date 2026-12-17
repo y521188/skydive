@@ -1,12 +1,15 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
 $window = [Windows.Window]::new()
-$window.Title = "Skydive test $PID"
+$window.Title = if ($args[0]) { $args[0] } else { "Skydive test $PID" }
 $window.Width = 340
 $window.Height = 180
 $window.ShowActivated = $false
 $panel = [Windows.Controls.StackPanel]::new()
 $window.Content = $panel
+$secret = [Windows.Controls.PasswordBox]::new()
+[Windows.Automation.AutomationProperties]::SetAutomationId($secret, 'hiddenSecret')
+[void]$panel.Children.Add($secret)
 $field = [Windows.Controls.TextBox]::new()
 [Windows.Automation.AutomationProperties]::SetAutomationId($field, 'topic')
 $button = [Windows.Controls.Button]::new()
