@@ -1,9 +1,11 @@
 import type { JSHandle, Page } from 'playwright-core'
+import { inspect, type Controls } from './controls'
 import { EdgeHost } from './edge'
 import type { Action, SearchPort, State } from './engine'
 
 export interface Site {
   url: string
+  discover?: true
   open?: string
   input: string
   submit: string
@@ -39,12 +41,6 @@ export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: P
   } finally {
     if (!shared) await host.dispose()
   }
-}
-
-interface Controls {
-  input: HTMLInputElement | null
-  button: Element | null
-  value: string | undefined
 }
 
 export class SearchPage implements SearchPort {
@@ -87,12 +83,7 @@ export class SearchPage implements SearchPort {
     const input = page.locator(site.input)
     const closed = !this.controls && !!site.open && !await input.isVisible() && await page.locator(site.open).isVisible()
     if (!closed) await this.visible(site.input, true)
-    this.controls = await page.evaluateHandle(({ site, closed, filled }) => {
-      const input = document.querySelector<HTMLInputElement>(site.input)
-      if (filled && input !== filled.input) throw Error('target_changed')
-      const button = document.querySelector(closed ? site.open! : site.submit)
-      return { input, button, value: input?.value }
-    }, { site, closed, filled: this.filled })
+    this.controls = await inspect(page, site, closed, site.discover ? this.controls : this.filled)
     if (closed) return this.state = 'closed'
     const filled = await this.controls.evaluate((c, query) => c.value === query, this.query)
     return this.state = filled ? 'filled' : 'ready'
@@ -108,12 +99,13 @@ export class SearchPage implements SearchPort {
     if (action === 'fill') this.filled = controls
     if (action === 'submit') this.dispatched = true
     // No auto-retry or asynchronous gap between DOM checks and the action.
-    const ok = await controls.evaluate(({ input, button, value }, { action, site, query }) => {
+    const ok = await controls.evaluate(({ input, button, value, valid }, { action, site, query }) => {
       const selector = action === 'expand' ? site.open! : action === 'fill' ? site.input : site.submit
       const node = action === 'fill' ? input : button
       if (location.href !== site.url || !(node instanceof HTMLElement) || !node.checkVisibility() ||
           node.matches(':disabled') || document.querySelectorAll(selector).length !== 1 ||
           document.querySelector(selector) !== node) return false
+      if (site.discover && (!valid() || (action !== 'submit' && input?.value !== ''))) return false
       if (action === 'expand') {
         if (document.querySelector(site.input)?.checkVisibility()) return false
       } else {
@@ -138,9 +130,12 @@ export class SearchPage implements SearchPort {
 
   async read() {
     if (this.state !== 'results' || !this.dispatched || !this.controls) throw Error('missing_result')
-    const rows = await this.controls.evaluate((_, site) => {
-      if (location.href !== site.url) return null
-      return Array.from(document.querySelectorAll(site.results)).slice(0, 20)
+    const rows = await this.controls.evaluate(({ list, valid }, site) => {
+      if (location.href !== site.url || !valid()) return null
+      const rows = Array.from(document.querySelectorAll(site.results))
+      if (site.discover && rows.some(n => n.parentElement !== list ||
+          !n.checkVisibility({ visibilityProperty: true }))) return null
+      return rows.slice(0, 20)
         .map(n => (n.textContent || '').trim().slice(0, 256))
     }, this.site)
     if (!rows) throw Error('target_changed')
