@@ -51,9 +51,14 @@ export function searchTool(target?: SearchTarget, host?: EdgeHost) {
 }
 
 export function apply(ctx: Host, config: { site?: SearchTarget; reuse?: boolean; prewarm?: boolean } = {}) {
+  registerSearch(ctx, config)
+}
+
+export function registerSearch(ctx: Host, config: Parameters<typeof apply>[1] = {}) {
   const host = config.reuse === false ? undefined : attachEdge(ctx, config.prewarm)
   ctx.tools.register(searchTool(config.site ?? {
     url: pathToFileURL(join(__dirname, 'sample.html')).href,
     input: 'input', submit: 'form button', results: 'ol li',
   }, host))
+  return host
 }
