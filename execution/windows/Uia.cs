@@ -9,6 +9,9 @@ using System.Windows.Automation;
 class Uia {
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
     static readonly Dictionary<string, AutomationElement> seen = new Dictionary<string, AutomationElement>();
+    // A session is scoped to one task and window. Do not trust a past
+    // SetValue readback once control has returned to the application.
+    static readonly Dictionary<string, string> inputs = new Dictionary<string, string>();
     static AutomationElement window;
     static int pid;
     static string title;
@@ -91,12 +94,14 @@ class Uia {
         return el.Current.IsOffscreen ? null : el;
     }
 
-    static string Read(string id) {
+    static string Read(string id, bool requireEdit = false) {
         var el = Control(id);
         if (el == null) return null;
         object value;
-        var text = el.TryGetCurrentPattern(ValuePattern.Pattern, out value)
-            ? ((ValuePattern)value).Current.Value : el.Current.Name;
+        bool hasValue = el.TryGetCurrentPattern(ValuePattern.Pattern, out value);
+        if (requireEdit && (!hasValue || !el.Current.IsEnabled || el.Current.ControlType != ControlType.Edit))
+            throw new InvalidOperationException();
+        var text = hasValue ? ((ValuePattern)value).Current.Value : el.Current.Name;
         // Character Map's RichEdit provider includes the final paragraph marker.
         // Strip exactly one CR here, never trim user input or other providers.
         if (id == "104" && el.Current.ClassName == "RICHEDIT50W" && text != null &&
@@ -112,7 +117,12 @@ class Uia {
     }
 
     static void Write(string op, string key, string check, string expected) {
-        if (op == "click" && Read(check) == expected) throw new InvalidOperationException();
+        if (op == "click") {
+            if (Read(check) == expected) throw new InvalidOperationException();
+            foreach (var input in inputs) {
+                if (Read(input.Key, true) != input.Value) throw new InvalidOperationException();
+            }
+        }
         var el = Control(key);
         if (el == null || !el.Current.IsEnabled) throw new InvalidOperationException();
         if (op == "click" && el.Current.ControlType == ControlType.Button) {
@@ -135,9 +145,12 @@ class Uia {
         }
         var timer = Stopwatch.StartNew();
         do {
-            var result = Read(check);
+            var result = Read(check, op == "set");
             bool matches = op == "watch" ? result != expected : op == "read" || result == expected;
-            if (result != null && matches) return result;
+            if (result != null && matches) {
+                if (op == "set") inputs[key] = expected;
+                return result;
+            }
             Thread.Sleep(40);
         } while (timer.ElapsedMilliseconds < 4000);
         throw new TimeoutException();

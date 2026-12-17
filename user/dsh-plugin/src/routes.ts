@@ -52,6 +52,8 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
                        chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
   const sessions = new Map<string, ReturnType<typeof openWindow>>()
   const observed = new Map<string, string>()
+  // A later read must not change the snapshot associated with an earlier set.
+  const copied = new Map<string, { from: string; value: string }[]>()
   const session = (key: string) => {
     const alias = aliasOf(key)
     const scope = windows.get(alias)
@@ -66,8 +68,24 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
         const value = observed.get(arg)
         if (!transfers.some(([from,to]) => from === arg && to === key) ||
             !value || Buffer.byteLength(value) > 2048 || /\p{Cc}/u.test(value)) throw Error('invalid_transfer')
-        return dest.send(['set',local(key),value], async () => {
+        const written = await dest.send(['set',local(key),value], async () => {
           if (await session(arg).send(['read',local(arg)]) !== value) throw Error('stale_source')
+        })
+        const alias = aliasOf(key)
+        const inputs = copied.get(alias) ?? []
+        inputs.push({from:arg,value})
+        copied.set(alias,inputs)
+        return written
+      }
+      const inputs = copied.get(aliasOf(key))
+      if (op === 'click' && inputs) {
+        return dest.send(['click',local(key)], async () => {
+          // Check permission before refreshing remote data. The adapter
+          // checks again after the awaits, just before committing the click.
+          checkWrite()
+          for (const {from,value} of inputs) {
+            if (await session(from).send(['read',local(from)]) !== value) throw Error('stale_source')
+          }
         })
       }
       const command: Command = op === 'read' || op === 'click' ? [op,local(key)] : [op,local(key),arg!]
