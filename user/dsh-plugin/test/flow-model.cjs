@@ -5,14 +5,25 @@ exports.inject = ['llm']
 exports.apply = ctx => {
   const { LlmAdapter } = createRequire(process.argv[1])('@deepseek-ai/dsh-llm')
   class Offline extends LlmAdapter {
-    async * stream({messages,tools}) {
+    async * stream({messages,tools,system}) {
+      const plan = '["set","topic","A42"]\n["click","save"]\n["read","result"]'
+      if (system?.startsWith('Return JSON Lines only.')) {
+        const end = plan.indexOf('\n') + 1
+        yield { type:'block-start', index:0, blockType:'text' }
+        yield { type:'text-delta', index:0, text:plan.slice(0,end) }
+        yield { type:'text-delta', index:0, text:plan.slice(end) }
+        yield { type:'block-end', index:0, block:{type:'text', text:plan} }
+        yield { type:'usage', usage:{inputTokens:10,outputTokens:5} }
+        yield { type:'finish', reason:{kind:'stop'} }
+        return
+      }
       const last = messages.at(-1)
       const done = last.role === 'tool'
       if (!done) {
         const name = 'skydive_flow', id = 'flow-one'
         assert.ok(tools.some(t => t.name === name))
-        const plan = '["set","topic","A42"]\n["click","save"]\n["read","result"]'
-        const args = JSON.stringify({plan})
+        const streamed = tools.find(t=>t.name === name).parameters.properties.goal
+        const args = JSON.stringify(streamed ? {goal:'Save A42 and read result'} : {plan})
         yield { type:'block-start', index:0, blockType:'tool-call' }
         yield { type:'tool-call-delta', index:0, id, name, argumentsDelta:args }
         yield { type:'block-end', index:0, block:{ type:'tool-call', id, name, arguments:args } }

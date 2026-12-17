@@ -77,7 +77,7 @@ dsh headless --patch $patch --permission-mode read-only -
 
 普通 DSH 插件入口额外支持 `skydive_flow`，默认关闭。上文生成补丁时在 `name=$entry` 后加 `;config=@{flow="demo"}`，将序列化深度设为 12。试用提示词为「只调用一次 skydive_flow，将 topic 填成 A42，点击 save，读取 result，返回原文」。内置隔离表单应返回 `record-A42`。去掉 flow 配置并重启即可关闭。专用 resident 入口仍只允许搜索。
 
-工具参数 plan 是字符串，每行一个 JSON 数组。下面的例子演示完整的操作序列。
+默认工具参数 plan 是字符串，每行一个 JSON 数组。下面的例子演示完整的操作序列。
 
 ```jsonl
 ["set","topic","A42"]
@@ -85,6 +85,8 @@ dsh headless --patch $patch --permission-mode read-only -
 ["wait","state","saved"]
 ["read","result"]
 ```
+
+可选的 `streamPlan: true` 与 flow 同级，仅用于隔离 Edge。此时工具改收 goal 字符串，每次调用会通过 DSH 当前模型额外请求一次规划，可能消耗额度。规划器收到目标和控件规则。完整换行指令可在生成期间执行，末行没有换行时需正常结束才执行。流中断时之前的写入不会回滚。删除该选项恢复默认批量模式。离线验证可运行 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe" . --stream`。
 
 每次调用最多 32 步，同一 ID 至多写入或点击一次。结果包含每步读回值和从调度开始计算的就绪、派发及验证毫秒数。等待目标按帧或约 40 毫秒间隔重新观察，单次读回最多 4 秒。插件为整轮设置 30 秒取消信号。停止会取消后续派发，已提交动作可能生效。出现 write_unknown 时人工检查，禁止自动重试。
 
