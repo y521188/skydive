@@ -7,7 +7,8 @@ const { searchTool } = require('../user/dsh-plugin/dist')
 exports.name = 'search-trial'
 exports.inject = ['tools']
 
-exports.apply = (ctx, { scene, seed, mode, query }) => {
+exports.apply = (ctx, { scene, seed, mode, query, timing }) => {
+  const mark = timing ? require('../monitoring/trace.cjs').observe(ctx) : () => {}
   const url = pathToFileURL(join(__dirname, 'search.html'))
   url.searchParams.set('scene', scene)
   url.searchParams.set('seed', seed)
@@ -20,7 +21,7 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
   const controller = new AbortController()
   let signal, port
   const callers = new Set()
-  const abort = () => controller.abort()
+  const abort = () => { mark('abort'); controller.abort() }
   function release() {
     resume = undefined
     for (const caller of callers) caller.removeEventListener('abort', abort)
@@ -29,6 +30,7 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
   class MeasuredPage extends SearchPage {
     async perform(action, signal) {
       await super.perform(action, signal)
+      mark(action)
       await metric(this.page)
       if (mode === 'step') {
         await new Promise((resolve, reject) => {
@@ -42,6 +44,7 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
     }
     async read() {
       const titles = await super.read()
+      mark('read')
       await metric(this.page)
       return titles
     }
@@ -58,6 +61,7 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
       }
       // A CONTINUE response suspends this same task. Retain all cancellation
       // sources until the browser has closed, including between tool calls.
+      mark('tool')
       callers.add(context.signal)
       context.signal.addEventListener('abort', abort, { once: true })
       reply = Promise.withResolvers()
@@ -65,10 +69,12 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
         started = true
         signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
         withPage(site, signal, page => {
+          mark('page')
           port = new MeasuredPage(page, site, query)
-          return execute(port, signal)
-        })
+          return execute(port, signal, mark)
+        }, mark)
           .then(result => {
+            mark('released')
             if (signal.aborted) throw Error('stopped')
             reply.resolve(JSON.stringify(result))
           })

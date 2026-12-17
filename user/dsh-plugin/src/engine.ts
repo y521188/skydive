@@ -14,9 +14,10 @@ export interface SearchPort {
 }
 
 // Each process owns exactly one intent revision. Never recycle a stale dispatch.
-export async function execute(port: SearchPort, signal: AbortSignal) {
+export async function execute(port: SearchPort, signal: AbortSignal, mark?: (event: string, step?: number) => void) {
   signal.throwIfAborted()
   const task = randomUUID(), target = randomUUID()
+  mark?.('rust_start')
   const child = spawn(join(__dirname, 'skydive-exec.exe'), [], {
     windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { SystemRoot: process.env.SystemRoot },
   })
@@ -41,6 +42,7 @@ export async function execute(port: SearchPort, signal: AbortSignal) {
       if (reply.version !== VERSION || reply.task !== task || reply.target !== target || reply.step !== step)
         throw Error('invalid_binding')
       if (reply.reason !== 'ok') throw Error('engine_stopped')
+      mark?.('rust_reply', step)
       if (reply.action === 'done' && state === 'results') {
         const titles = await port.read()
         signal.throwIfAborted()

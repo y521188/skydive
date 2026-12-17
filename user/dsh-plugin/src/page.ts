@@ -9,12 +9,15 @@ export interface Site {
   results: string
 }
 
-export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: Page) => Promise<T>) {
+export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: Page) => Promise<T>,
+  mark?: (event: string) => void) {
   const url = new URL(site.url)
   if (url.protocol !== 'file:' || url.host || !/^\/[a-z]:\/.*\.html$/i.test(url.pathname))
     throw Error('invalid_site')
   signal.throwIfAborted()
+  mark?.('edge_start')
   const browser = await chromium.launch({ channel: 'msedge', timeout: 10000 })
+  mark?.('edge_ready')
   const close = () => { void browser.close().catch(() => {}) }
   signal.addEventListener('abort', close, { once: true })
   try {
@@ -25,6 +28,7 @@ export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: P
     await context.route('**/*', route =>
       route.request().url() === site.url ? route.continue() : route.abort())
     const page = await context.newPage()
+    mark?.('context_ready')
     page.setDefaultTimeout(4000)
     await page.goto(site.url, { waitUntil: 'domcontentloaded' })
     if (page.url() !== site.url) throw Error('unexpected_target')
