@@ -8,7 +8,9 @@ exports.apply = ctx => {
     async * stream({messages,tools,system}) {
       const native = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured windows'))
       const charmap = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('"104"'))
-      const plan = charmap ? '["set","104","A42"]\n["read","104"]' :
+      const calculator = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('num4Button'))
+      const plan = calculator ? '["click","num4Button"]\n["click","num2Button"]\n["read","CalculatorResults"]' :
+        charmap ? '["set","104","A42"]\n["read","104"]' :
         '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
       if (system?.startsWith('Return JSON Lines only.')) {
         const end = plan.indexOf('\n') + 1
@@ -32,9 +34,15 @@ exports.apply = ctx => {
         yield { type:'block-end', index:0, block:{ type:'tool-call', id, name, arguments:args } }
       } else {
         const value = last.content.filter(c=>c.type==='text').map(c=>c.text).join('')
-        assert.deepEqual(JSON.parse(value).steps.map(s=>s.value),
+        const values = JSON.parse(value).steps.map(s=>s.value)
+        if (calculator) {
+          assert.equal(values.length, 3)
+          assert.match(values[0], /\s4$/)
+          assert.match(values[1], /\s42$/)
+          assert.equal(values[1],values[2])
+        } else assert.deepEqual(values,
           charmap ? ['A42','A42'] : native ? ['A42','saved A42','saved A42'] : ['A42','saved','record-A42'])
-        const text = 'verified-A42'
+        const text = calculator ? 'verified-calculator' : 'verified-A42'
         yield { type:'block-start', index:0, blockType:'text' }
         yield { type:'text-delta', index:0, text }
         yield { type:'block-end', index:0, block:{ type:'text', text } }

@@ -23,8 +23,9 @@ function run(flow, permission) {
     timeout:45000, encoding:'utf8',
   })
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /verified-A42/)
-  console.log('PASS: offline DSH flow verified-A42')
+  const marker = process.argv.includes('--calculator') ? 'verified-calculator' : 'verified-A42'
+  assert.ok(result.stdout.includes(marker))
+  console.log('PASS: offline DSH flow ' + marker)
 }
 
 async function native() {
@@ -44,7 +45,26 @@ async function native() {
   }
 }
 
-if (process.argv.includes('--charmap')) require('./charmap.cjs')(run, plugin).catch(error => {
+async function calculator() {
+  const [pid,title,prefix,executable] = process.argv.slice(5)
+  let tool
+  const binding = {kind:'windows',executable,title,read:[],set:[],click:[]}
+  require(join(plugin,'dist')).apply({tools:{register(t) {
+    if (t.name === 'skydive_flow') tool = t
+  }}}, {flow:binding,reuse:false})
+  const data = await tool.execute({plan:'DISCOVER'}, {signal:AbortSignal.timeout(8000)})
+  const controls = JSON.parse(data).controls
+  for (const id of ['num4Button','num2Button','CalculatorResults'])
+    assert.equal(controls.filter(c=>c.id===id).length,1)
+  assert.equal(controls.find(c=>c.id==='CalculatorResults').name,prefix+'0')
+  run({kind:'windows',pid:Number(pid),title,read:['CalculatorResults'],set:[],click:[
+    { key:'num4Button',check:'CalculatorResults',equals:prefix+'4' },
+    { key:'num2Button',check:'CalculatorResults',equals:prefix+'42' },
+  ]}, 'workspace-write')
+}
+
+if (process.argv.includes('--calculator')) calculator().catch(error => {console.error(error);process.exitCode = 1})
+else if (process.argv.includes('--charmap')) require('./charmap.cjs')(run, plugin).catch(error => {
   console.error(error); process.exitCode = 1
 })
 else if (process.argv.includes('--native')) native().catch(error => {console.error(error);process.exitCode = 1})
