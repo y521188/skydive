@@ -2,7 +2,7 @@
 
 面向 Windows 和 Android 的开源智能体执行加速项目。第一项实验将测量 DSH 在可复位搜索页面上花了多少时间、调用多少次模型，以及合并本地操作后是否仍能正确完成任务。
 
-[Windows DSH 搜索插件](user/dsh-plugin/README.md)已支持在隔离的 Edge 中搜索本地示例。2 倍加速仍是待验证目标。项目独立开发，与 OpenAI 和 DeepSeek 无隶属关系。
+Windows DSH 搜索插件可在隔离的 Edge 中搜索本地示例。试用步骤见 `user/dsh-plugin/README.md`。2 倍加速仍是待验证目标。项目独立开发，与 OpenAI 和 DeepSeek 无隶属关系。
 
 ## 如何判断加速是否有效
 
