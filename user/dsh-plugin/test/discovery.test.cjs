@@ -35,7 +35,7 @@ test('recognizes a labelled toggle and waits for its linked search form', async 
 test('draft, dialog, ambiguous targets and changed submit identity fail closed', async () => {
   const { signal } = ctx()
   await withPage(site, signal, async page => {
-    for (const mutation of ['draft', 'dialog', 'extra', 'cross-form', 'label', 'swap', 'disabled', 'conflict', 'list', 'method']) {
+    for (const mutation of ['draft', 'dialog', 'extra', 'cross-form', 'label', 'swap', 'disabled', 'conflict', 'list', 'method', 'image', 'external-image', 'reference']) {
       await page.reload()
       await page.evaluate(kind => {
         const form = document.querySelector('form')
@@ -43,6 +43,19 @@ test('draft, dialog, ambiguous targets and changed submit identity fail closed',
         form.addEventListener('submit', () => window.count++)
         const input = document.querySelector('input')
         const button = document.querySelector('button')
+        if (kind === 'image' || kind === 'external-image') {
+          const image = document.createElement('input')
+          image.type = 'image'
+          image.alt = '搜索'
+          form.id = 'target'
+          image.setAttribute('form', form.id)
+          const parent = kind === 'image' ? form : document.body
+          parent.append(image)
+        }
+        if (kind === 'reference') {
+          form.insertAdjacentHTML('beforeend', '<span id="d">删除</span>')
+          button.setAttribute('aria-labelledby', 'd')
+        }
         if (kind === 'draft') input.value = 'unfinished'
         if (kind === 'dialog') document.body.insertAdjacentHTML('beforeend', '<dialog open>check</dialog>')
         if (kind === 'extra') form.append(input.cloneNode())
@@ -56,6 +69,7 @@ test('draft, dialog, ambiguous targets and changed submit identity fail closed',
       }, mutation)
       await assert.rejects(execute(new SearchPage(page, site, 'Rust'), signal))
       assert.equal(await page.evaluate(() => window.count), 0, mutation)
+      if (mutation.endsWith('image') || mutation === 'reference') assert.equal(await page.locator('input[type=search]').inputValue(), '')
       if (mutation === 'draft') assert.equal(await page.locator('input').inputValue(), 'unfinished')
     }
   })

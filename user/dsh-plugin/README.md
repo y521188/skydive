@@ -49,6 +49,6 @@ site:
   discover: true
 ```
 
-页面需要一个空白的搜索输入框（`type="search"` 或 `role="searchbox"`），同一表单中仅有该输入框和一个提交按钮。表单不指定提交地址，页面自行拦截提交并更新唯一的 ol、ul 或带 list 角色的列表。按钮文字或无障碍名称须为搜索、查找、查询、Search 或 Find。列表行使用 li 或 listitem 角色。
+页面需要一个空白的搜索输入框（`type="search"` 或 `role="searchbox"`），同一表单中仅有该输入框和一个提交按钮。表单不指定提交地址，页面自行拦截提交并更新唯一的 ol、ul 或带 list 角色的列表。提交按钮的文字、value 或 aria-label 须为搜索、查找、查询、Search 或 Find，存在多种名称时逐项检查。暂不支持 aria-labelledby 引用或图片提交按钮。列表行使用 li 或 listitem 角色。
 
 若表单初始隐藏，展开按钮须为 `type="button"`，标有“展开搜索”“打开搜索”“Open search”或“Show search”，并以 `aria-expanded="false"` 和 `aria-controls` 指向包含输入框的区域。页面应显示原控件，不能替换表单或列表。多个候选、已有输入、对话框或目标变化会中止操作。首版只支持这些结构，不访问在线站点。

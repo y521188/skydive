@@ -39,6 +39,7 @@ export async function inspect(page: Page, site: Site, closed: boolean, previous?
     const listSelector = 'ol, ul, [role="list"]'
     const list = site.discover ? document.querySelector(listSelector) : null
     const labelled = (el: Element, pattern: RegExp) => {
+      if (el.hasAttribute('aria-labelledby')) return false
       const labels = [el.getAttribute('aria-label'),
         el instanceof HTMLInputElement ? el.value : el.textContent].filter(s => s?.trim())
       return labels.length > 0 && labels.every(s => pattern.test(s!.trim()))
@@ -52,6 +53,8 @@ export async function inspect(page: Page, site: Site, closed: boolean, previous?
           document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]') ||
           !unique(site.input, input) || !unique(site.submit, submit) || !unique(listSelector, list) ||
           !['search', 'text'].includes(input.type) || input.form !== form || input.closest('form') !== form ||
+          // form.elements omits image submitters, even when associated by form=id.
+          Array.from(document.querySelectorAll<HTMLInputElement>('input[type="image"]')).some(n => n.form === form) ||
           form.hasAttribute('action') || form.method !== 'get' || form.elements.length !== 2 ||
           !(submit instanceof HTMLButtonElement || submit instanceof HTMLInputElement) ||
           submit.type !== 'submit' || submit.form !== form || submit.closest('form') !== form ||
