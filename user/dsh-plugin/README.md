@@ -73,6 +73,35 @@ dsh headless --patch $patch --permission-mode read-only -
 
 错误的 `type` 区分 `rejected`、`cancelled`、`search_timeout`、`turn_timeout`、`turn_failed` 及提交结果未知。若答复失败但 `search` 为 `verified`，页面已经成功读回，不要重复提交。
 
+## Windows 多动作工具
+
+普通 DSH 插件入口额外支持 `skydive_flow`，默认关闭。上文生成补丁时在 `name=$entry` 后加 `;config=@{flow="demo"}`，将序列化深度设为 12。试用提示词为「只调用一次 skydive_flow，将 topic 填成 A42，点击 save，读取 result，返回原文」。内置隔离表单应返回 `record-A42`。去掉 flow 配置并重启即可关闭。专用 resident 入口仍只允许搜索。
+
+工具参数 plan 是字符串，每行一个 JSON 数组。下面的例子演示完整的操作序列。
+
+```jsonl
+["set","topic","A42"]
+["click","save"]
+["wait","state","saved"]
+["read","result"]
+```
+
+每次调用最多 32 步，同一 ID 至多写入或点击一次。结果包含每步读回值和从调度开始计算的就绪、派发及验证毫秒数。等待目标按帧或约 40 毫秒间隔重新观察，单次读回最多 4 秒。插件为整轮设置 30 秒取消信号。停止会取消后续派发，已提交动作可能生效。出现 write_unknown 时人工检查，禁止自动重试。
+
+自定义 flow 可以绑定本地自包含 HTML 的 DOM id 或已打开的 Windows 窗口的 AutomationId。以下示例仅演示结构，PID 和标题必须对应实际授权窗口。
+
+```json
+{
+  "kind": "windows", "pid": 1234, "title": "Example",
+  "read": ["state", "result"], "set": ["topic"],
+  "click": [{"key":"save", "check":"state", "equals":"saved"}]
+}
+```
+
+用于 Edge 时把 kind 改为 edge，用 `"url":"file:///D:/example.html"` 替换 pid 和 title。只允许可信且非敏感的目标。配置相当于授权工具对列出的控件执行操作，读回和输入可能进入模型上下文。原生写入需要 DSH 允许写入和明确配置的控件。窗口重启后重新核对进程。现阶段仅支持具备 ValuePattern 的编辑框和 InvokePattern 的按钮，不能接管任意浏览器或桌面。不要绑定支付、发布、删除等不可逆按钮。
+
+在 Windows x64 上从源码构建还需系统 .NET Framework 4.8 的 C# 编译器和 WPF 程序集。构建后用 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe"` 验证离线宿主，末尾可追加解压并安装依赖的 package 目录。用 `node --test test/windows-flow.test.cjs` 启动独立 WPF 测试窗口并检查取消。
+
 ## 本地先搜
 
 生成专用补丁时用 `node ./profile.cjs --local-first` 代替 `node ./profile.cjs --resident`，其余启动命令相同。这个选项已包含常驻模式。原来的常驻补丁继续走模型。
