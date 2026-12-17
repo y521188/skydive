@@ -14,11 +14,12 @@ module.exports = async function charmap(run, plugin) {
      if ($p.Path -ne "$env:SystemRoot\\System32\\charmap.exe") {throw 'unexpected process'}
      ${script}`], {encoding:'utf8', windowsHide:true, timeout:10000}).trim()
   try {
-    const title = check(`
+    const {title, handle} = JSON.parse(check(`
       if (!$p.WaitForInputIdle(5000)) {throw 'not ready'}
       $p.Refresh()
-      $p.MainWindowTitle`)
+      @{title=$p.MainWindowTitle;handle=$p.MainWindowHandle.ToInt64()} | ConvertTo-Json -Compress`))
     assert.ok(title)
+    assert.ok(Number.isSafeInteger(handle) && handle > 0)
     const binding = {kind:'windows',title,executable,read:[],set:[],click:[]}
     let tool
     require(join(plugin,'dist')).apply({tools:{register(t) {
@@ -29,14 +30,22 @@ module.exports = async function charmap(run, plugin) {
     const original = () => JSON.parse(check(`
       Add-Type -AssemblyName UIAutomationClient
       $a=[Windows.Automation.AutomationElement]
-      $root=$a::FromHandle($p.MainWindowHandle)
-      $el=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,
+      $root=$a::FromHandle([IntPtr]::new([long]${handle}))
+      if (!$root -or $root.Current.ProcessId -ne $p.Id) {throw 'test window changed'}
+      $matches104=$root.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty,'104'))
-      if ($el.Current.ClassName -ne 'RICHEDIT50W') {throw 'unexpected control'}
-      ConvertTo-Json -Compress -InputObject ($el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)`))
-    assert.ok(['','\r'].includes(original()),'test field not empty')
+      if ($matches104.Count -ne 1) {throw 'missing or ambiguous control'}
+      $el=$matches104[0]
+      if ($el.Current.ProcessId -ne $p.Id -or $el.Current.ClassName -ne 'RICHEDIT50W' -or
+          $el.Current.IsPassword) {throw 'unexpected control'}
+      $v=$el.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+      @{id=$el.GetRuntimeId();value=$v} | ConvertTo-Json -Compress`))
+    const before = original()
+    assert.ok(['','\r'].includes(before.value),'test field not empty')
     run({kind:'windows',pid:child.pid,title,read:['104'],set:['104'],click:[]}, 'workspace-write')
-    assert.ok(['A42','A42\r'].includes(original()),'independent readback failed')
+    const after = original()
+    assert.deepEqual(after.id, before.id)
+    assert.ok(['A42','A42\r'].includes(after.value),'independent readback failed')
     console.log('PASS: Character Map control 104 independently verified')
   } finally {
     child.kill()
