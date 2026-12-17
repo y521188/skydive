@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 import { apply as register, type searchTool } from './index'
+import { localSearch, parseSearch, type Request, type Dispatcher } from './local'
 import { consoleLoop, TurnFailure, type Outcome } from './console'
 
 export const name = 'skydive-resident'
@@ -23,7 +24,7 @@ interface Context {
   get(key: 'loader'): { await(): Promise<void> }
   get(key: 'appExit'): (code: number) => void
   effect(setup: () => () => Promise<void>): unknown
-  tools: { register(tool: Tool): void }
+  tools: Dispatcher & { register(tool: Tool): void }
   agentDefaultModel: { currentSelection(): object }
   sessions: { flush(session: object): Promise<void> }
   permissionPresets: { set(session: object, preset: string): void }
@@ -63,10 +64,10 @@ export async function ask(agent: Agent, message: unknown, signal: AbortSignal) {
 // calls even if the model continues after an ambiguous submission.
 export class Gate {
   owner?: Agent
-  private active?: { signal: AbortSignal; state: Outcome }
+  private active?: { signal: AbortSignal; state: Outcome; request?: Request }
 
-  async run(signal: AbortSignal, perform: () => Promise<string>) {
-    const turn: { signal: AbortSignal; state: Outcome } = { signal, state: 'unused' }
+  async run(signal: AbortSignal, perform: () => Promise<string>, request?: Request) {
+    const turn = { signal, state: 'unused' as Outcome, request }
     this.active = turn
     try {
       const answer = await perform()
@@ -74,21 +75,24 @@ export class Gate {
       if (turn.state !== 'verified') throw Error('missing_search')
       return answer
     } catch {
-      throw new TurnFailure(turn.state)
+      throw new TurnFailure(request && turn.state === 'unused' ? 'rejected' : turn.state)
     } finally {
       this.active = undefined
     }
   }
 
   wrap(tool: Tool): Tool {
-    return { ...tool, execute: async (args, ctx: { signal: AbortSignal; agent?: Agent }) => {
+    return { ...tool, execute: async (args, ctx: { signal: AbortSignal; agent?: Agent; callId?: string }) => {
       const turn = this.active
       if (!this.owner || ctx.agent !== this.owner || !turn || turn.state !== 'unused') throw Error('search_not_allowed')
+      const request = turn.request
+      if (request && (request.id !== ctx.callId || request.query !== args.query)) throw Error('search_not_allowed')
       turn.state = 'pending'
       const signal = AbortSignal.any([turn.signal, ctx.signal])
       try {
         signal.throwIfAborted()
         const result = await tool.execute(args, { signal })
+        if (request) request.raw = result
         turn.state = 'verified'
         return result
       } catch (e) {
@@ -101,7 +105,21 @@ export class Gate {
   }
 }
 
-async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal) {
+export async function route(gate: Gate, tools: Dispatcher, text: string, signal: AbortSignal,
+                            localFirst: boolean, model: (text: string) => Promise<string>) {
+  if (!localFirst) return gate.run(signal, () => model(text))
+  const intent = parseSearch(text)
+  if (intent && gate.owner) {
+    const request = { id: randomUUID(), query: intent.query }
+    const agent = gate.owner
+    return gate.run(signal, () => localSearch(tools, agent, intent, signal, request), request)
+  }
+  const prompt = /^模型：(.+)$/u.exec(text)?.[1].trim()
+  if (!prompt) throw new TurnFailure('rejected')
+  return gate.run(signal, () => model(prompt))
+}
+
+async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal, localFirst: boolean) {
   await ctx.get('loader').await()
   lifetime.throwIfAborted()
   // Use the installed launcher's own DSH service types and message factory.
@@ -123,8 +141,8 @@ async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal) {
     ctx.permissionPresets.set(agent.session, 'read-only')
     const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
     return await consoleLoop(lines, lifetime, (text, signal) =>
-      gate.run(signal, async () => {
-        const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+      route(gate, ctx.tools, text, signal, localFirst, async prompt => {
+        const message = createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })
         const answer = await ask(agent, message, signal)
         await ctx.sessions.flush(agent.session)
         return answer
@@ -136,14 +154,14 @@ async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal) {
   }
 }
 
-export function apply(ctx: Context, config: Parameters<typeof register>[1]) {
+export function apply(ctx: Context, config: Parameters<typeof register>[1] & { localFirst?: boolean } = {}) {
   const lifetime = new AbortController()
   const gate = new Gate()
   const exit = ctx.get('appExit')
   register({ effect: setup => ctx.effect(setup), tools: {
     register: tool => ctx.tools.register(gate.wrap(tool)),
   } }, config)
-  const run = serve(ctx, gate, lifetime.signal)
+  const run = serve(ctx, gate, lifetime.signal, config.localFirst === true)
   ctx.effect(() => async () => { lifetime.abort(); await run.catch(() => {}) })
   void run.then(code => exit(code), () => {
     process.stderr.write('skydive_resident_failed\n')
