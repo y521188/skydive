@@ -79,10 +79,11 @@ export async function runPage(page: Page, scope: EdgeFlow, chunks: AsyncIterable
         }, { command, check, expected })
       }
       signal.throwIfAborted()
-      const result = await page.waitForFunction(({ c, check, expected }) => {
+      const result = await page.waitForFunction(({ c, check, expected, changed }) => {
         const v = c.value(check)
-        return v !== null && (expected === undefined || v === expected) && { value: v }
-      }, { c: controls, check, expected }, { timeout: 4000, polling: 'raf' })
+        const matches = changed ? v !== expected : expected === undefined || v === expected
+        return v !== null && matches && { value: v }
+      }, { c: controls, check, expected, changed: op === 'watch' }, { timeout: 4000, polling: 'raf' })
       try {
         const verified = await result.jsonValue()
         if (!verified) throw Error('readback_failed')

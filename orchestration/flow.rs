@@ -38,6 +38,7 @@ impl Flow {
         }
         match (op.as_str(), rest) {
             ("read" | "click", []) => {}
+            ("watch", [v]) if v.len() <= 2048 => {}
             ("set" | "wait", [v])
                 if !v.is_empty() && v.len() <= 2048 && !v.contains(char::is_control) => {}
             _ => return false,

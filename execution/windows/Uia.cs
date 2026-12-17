@@ -78,7 +78,8 @@ class Uia {
         var timer = Stopwatch.StartNew();
         do {
             var result = Read(check);
-            if (result != null && (op == "read" || result == expected)) return result;
+            bool matches = op == "watch" ? result != expected : op == "read" || result == expected;
+            if (result != null && matches) return result;
             Thread.Sleep(40);
         } while (timer.ElapsedMilliseconds < 4000);
         throw new TimeoutException();
