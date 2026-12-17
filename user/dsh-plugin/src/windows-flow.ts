@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { runFlow, type Command } from './flow'
 import { permits, type Scope } from './edge-flow'
@@ -25,14 +26,11 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
   })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   const events = lines[Symbol.asyncIterator]()
-  const stop = () => { lines.close(); child.kill() }
-  child.once('error', stop)
-  child.stdin.once('error', stop)
-  signal.addEventListener('abort', stop, { once: true })
+  const state = lifecycle(child,lines,signal)
   const receive = async () => {
     const line = await events.next()
     signal.throwIfAborted()
-    if (line.done) throw Error('uia_unavailable')
+    if (state.closed || line.done) throw Error('uia_unavailable')
     return line.value
   }
   const binding = scope.executable ? [scope.executable, scope.title, discover ? 'discover' : 'run'] :
@@ -40,12 +38,10 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
   child.stdin.write(JSON.stringify(binding) + '\n')
   return {
     receive,
-    close() {
-      signal.removeEventListener('abort', stop)
-      stop()
-    },
+    close: state.close,
     async send(command: Command, beforeCommit?: () => Promise<void>): Promise<string> {
       signal.throwIfAborted()
+      if (state.closed) throw Error('uia_unavailable')
       if (!permits(scope, command)) throw Error('not_allowed')
       const [op, key, text] = command
       const rule = op === 'click' ? scope.click.find(c => c.key === key) : undefined
@@ -55,6 +51,7 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
         if (beforeCommit) await beforeCommit()
         checkWrite?.()
         signal.throwIfAborted()
+        if (state.closed) throw Error('uia_unavailable')
         child.stdin.write('commit\n')
       }
       const value = JSON.parse(await receive())
@@ -62,4 +59,30 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
       return value
     },
   }
+}
+
+function lifecycle(child: ChildProcessByStdio<Writable, Readable, null>,
+                   lines: ReturnType<typeof createInterface>, signal: AbortSignal) {
+  let closed = false
+  let deadline: NodeJS.Timeout | undefined
+  const shutdown = (immediate: boolean) => {
+    if (closed) return
+    closed = true
+    signal.removeEventListener('abort', cancel)
+    lines.close()
+    // EOF terminates the command loop and cannot authorize a pending write.
+    // A failed kill emits 'error' synchronously on Windows. Never kill recursively.
+    child.stdin.end()
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
+    if (immediate) child.kill()
+    else deadline = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }, 1000)
+  }
+  const cancel = () => shutdown(true)
+  child.on('error', cancel)
+  child.stdin.on('error', cancel)
+  child.once('close', () => clearTimeout(deadline))
+  signal.addEventListener('abort', cancel, { once: true })
+  return { get closed() { return closed }, close() { shutdown(false) } }
 }
