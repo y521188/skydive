@@ -1,0 +1,32 @@
+{
+  "name": "dsh-skydive-search",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Bounded one-call search for configured Edge pages in DeepSeek Harness",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.3.0-rc.1"
+  },
+  "files": [
+    "dist/",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "node build.cjs && tsc",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}
