@@ -21,10 +21,12 @@ test('native WPF set, click, wait, read and binding checks', async t => {
   assert.deepEqual(result.map(r=>r.value), ['中文','saved 中文','saved 中文','saved 中文'])
   const [change] = await windowsFlow(scope, ['["watch","state","pending"]\n'], signal)
   assert.equal(change.value, 'saved 中文')
-  const stop = new AbortController()
-  const pending = windowsFlow(scope, ['["watch","state","saved 中文"]\n','["set","topic","late"]\n'], stop.signal)
-  setTimeout(() => stop.abort(), 300)
-  await assert.rejects(pending, /cancelled: 0 verified, no_pending_write/)
-  const [last] = await windowsFlow(scope, ['["read","topic"]\n'], signal)
-  assert.equal(last.value, '中文')
+  for (const line of ['["wait","state","missing"]\n', '["watch","state","saved 中文"]\n']) {
+    const stop = new AbortController()
+    const pending = windowsFlow(scope, [line,'["set","topic","late"]\n'], stop.signal)
+    setTimeout(() => stop.abort(), 300)
+    await assert.rejects(pending, /cancelled: 0 verified, no_pending_write/)
+    const [last] = await windowsFlow(scope, ['["read","topic"]\n'], signal)
+    assert.equal(last.value, '中文')
+  }
 })
