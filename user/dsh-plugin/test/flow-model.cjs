@@ -6,7 +6,8 @@ exports.apply = ctx => {
   const { LlmAdapter } = createRequire(process.argv[1])('@deepseek-ai/dsh-llm')
   class Offline extends LlmAdapter {
     async * stream({messages,tools,system}) {
-      const plan = '["set","topic","A42"]\n["click","save"]\n["read","result"]'
+      const native = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured windows'))
+      const plan = '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
       if (system?.startsWith('Return JSON Lines only.')) {
         const end = plan.indexOf('\n') + 1
         yield { type:'block-start', index:0, blockType:'text' }
@@ -29,7 +30,8 @@ exports.apply = ctx => {
         yield { type:'block-end', index:0, block:{ type:'tool-call', id, name, arguments:args } }
       } else {
         const value = last.content.filter(c=>c.type==='text').map(c=>c.text).join('')
-        assert.deepEqual(JSON.parse(value).steps.map(s=>s.value), ['A42','saved','record-A42'])
+        assert.deepEqual(JSON.parse(value).steps.map(s=>s.value),
+          native ? ['A42','saved A42','saved A42'] : ['A42','saved','record-A42'])
         const text = 'verified-A42'
         yield { type:'block-start', index:0, blockType:'text' }
         yield { type:'text-delta', index:0, text }

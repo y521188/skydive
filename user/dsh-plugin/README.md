@@ -1,6 +1,6 @@
-# Windows DSH 单次搜索
+# Windows DSH 搜索与多动作工具
 
-模型给出关键词，Rust 进程根据页面状态决定下一步。插件在独立的无头 Edge 中展开或等待输入框、填写、提交一次，再读回最多 20 条标题。仅适合受信任、自包含、原地更新结果的本地 HTML。不会接管已有浏览器、桌面应用或登录会话。
+默认搜索工具在独立的无头 Edge 中展开或等待输入框、填写、提交一次，再读回最多 20 条标题。仅适合受信任、自包含、原地更新结果的本地 HTML。可选的[多动作工具](#windows-多动作工具)还可操作明确配置的 Windows 窗口。
 
 在 Windows x64 安装 Edge、Node.js 22 以上、Rust MSVC 工具链与 C++ 构建工具。在仓库根目录执行以下命令。
 
@@ -103,6 +103,8 @@ dsh headless --patch $patch --permission-mode read-only -
 用于 Edge 时把 kind 改为 edge，用 `"url":"file:///D:/example.html"` 替换 pid 和 title。只允许可信且非敏感的目标。配置相当于授权工具对列出的控件执行操作，读回和输入可能进入模型上下文。原生写入需要 DSH 允许写入和明确配置的控件。窗口重启后重新核对进程。现阶段仅支持具备 ValuePattern 的编辑框和 InvokePattern 的按钮，不能接管任意浏览器或桌面。不要绑定支付、发布、删除等不可逆按钮。
 
 在 Windows x64 上从源码构建还需系统 .NET Framework 4.8 的 C# 编译器和 WPF 程序集。构建后用 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe"` 验证离线宿主，末尾可追加解压并安装依赖的 package 目录。用 `node --test test/windows-flow.test.cjs` 启动独立 WPF 测试窗口并检查取消。
+
+从插件目录运行 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe" . --native` 可验证 DSH 和 UIA 的完整链路。脚本会创建独立 WPF 窗口，用离线模型和独立的 workspace-write 测试会话填写 A42、点击保存、读回状态。不会更改日常权限。
 
 ## 本地先搜
 
