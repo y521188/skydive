@@ -15,14 +15,23 @@ sys.path.insert(0, str(ROOT.parent))
 from monitoring.timeline import host, receive
 
 
+def directory_for(config):
+    if "edge" in config:
+        return ROOT / "runs" / "flash-low" / config["edge"]
+    return ROOT / "runs" / "timing" if config.get("timing") else HOME
+
+
 def launch(exe, config):
     loader = exe.parent / "resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
-    directory = ROOT / "runs" / "timing" if config.get("timing") else HOME
+    directory = directory_for(config)
+    model = dict(provider="deepseek-account", model="deepseek-flash")
+    if "edge" in config:
+        model["reasoningEffort"] = "low"
     patch = directory / f"{config['scene']}-{config['seed']}-{config['mode']}.yml"
     patch.write_text(json.dumps([
         *[dict(id=name, disabled=False) for name in ("credentials", "authorization", "deepseek-account")],
         dict(id="agent-default-model", name="@deepseek-ai/dsh-agent-default-model",
-             config=dict(provider="deepseek-account", model="deepseek-flash")),
+             config=model),
         dict(insert=[dict(id="search-trial", name=(ROOT / "trial.cjs").as_posix(), config=config)]),
     ]), encoding="utf8")
     return subprocess.Popen(
@@ -82,13 +91,18 @@ def collect(proc, config):
     return dict(**record, status=status, exit=code)
 
 
-def run(exe, scene, mode, seed, timing=False):
-    directory = ROOT / "runs" / "timing" if timing else HOME
-    directory.mkdir(exist_ok=True, parents=True)
+def run(exe, scene, mode, seed, timing=False, edge=None):
     config = dict(scene=scene, mode=mode, seed=seed, query="王菲")
+    if edge is not None:
+        if edge not in ("cold", "warm") or mode != "batch":
+            raise ValueError("Edge diagnostics require batch and cold or warm")
+        config.update(edge=edge, prewarm=edge == "warm", effort="low")
+        timing = True
     HOME.mkdir(exist_ok=True, parents=True)
     if timing:
         config["timing"] = True
+    directory = directory_for(config)
+    directory.mkdir(exist_ok=True, parents=True)
     path = directory / f"{scene}-{seed}-{mode}.json"
     with path.open("x", encoding="utf8") as output:
         failure = dict(**config, status="host_failure", first_ms=None, verified_ms=None)
@@ -114,8 +128,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", type=Path, required=True, help="DeepSeek Harness.exe (uses account quota)")
     parser.add_argument("--timing", action="store_true", help="record diagnostic stage clocks separately")
+    parser.add_argument("--edge", choices=["cold", "warm"], help="separate Flash Low batch timing run")
     parser.add_argument("scene", choices=["visible", "delayed"])
     parser.add_argument("mode", choices=["step", "batch"])
     parser.add_argument("seed", type=int)
     args = parser.parse_args()
-    run(args.live.resolve(strict=True), args.scene, args.mode, args.seed, args.timing)
+    run(args.live.resolve(strict=True), args.scene, args.mode, args.seed, args.timing, args.edge)
