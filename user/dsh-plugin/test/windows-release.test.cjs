@@ -2,8 +2,18 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { once } = require('node:events')
+const { setTimeout: delay } = require('node:timers/promises')
 const { join } = require('node:path')
 const { openWindow } = require('../dist/windows-flow')
+
+async function bounded(pending) {
+  const timer = new AbortController()
+  try {
+    return await Promise.race([pending,delay(8000,null,{signal:timer.signal}).then(()=>{
+      throw Error('UIA test timed out')
+    })])
+  } finally { timer.abort() }
+}
 
 async function setup(t) {
   const signal = AbortSignal.timeout(16000)
@@ -26,7 +36,7 @@ async function setup(t) {
     child.stdin.end()
     if (child.exitCode===null && !child.signalCode) kill()
   })
-  assert.equal(await session.send(['read','state']),'pending')
+  assert.equal(await bounded(session.send(['read','state'])),'pending')
   return {child,session,control,closed}
 }
 
@@ -36,7 +46,7 @@ test('normal UIA completion releases a waiting helper by EOF without a forced ki
   session.close()
   session.close()
   assert.equal(child.stdin.writableEnded,true)
-  assert.equal(await closed,0)
+  assert.equal(await bounded(closed),0)
   assert.equal(kill.mock.callCount(),0)
 })
 
@@ -47,10 +57,10 @@ test('denied kill while awaiting commit closes input once without committing', a
     child.emit('error',Object.assign(Error('kill EPERM'),{code:'EPERM'}))
     return false
   })
-  await assert.rejects(session.send(['set','topic','blocked'],async()=>control.abort()),/abort/i)
+  await assert.rejects(bounded(session.send(['set','topic','blocked'],async()=>control.abort())),/abort/i)
   session.close()
   assert.equal(child.stdin.writableEnded,true)
-  assert.equal(await closed,1)
+  assert.equal(await bounded(closed),1)
   assert.equal(kill.mock.callCount(),1)
   assert.ok(!write.mock.calls.some(c=>c.arguments[0]==='commit\n'))
 })
