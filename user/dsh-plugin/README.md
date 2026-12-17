@@ -54,3 +54,19 @@ site:
 页面需要一个空白的搜索输入框（`type="search"` 或 `role="searchbox"`），同一表单中仅有该输入框和一个提交按钮。表单不指定提交地址，页面自行拦截提交并更新唯一的 ol、ul 或带 list 角色的列表。提交按钮的文字、value 或 aria-label 须为搜索、查找、查询、Search 或 Find，存在多种名称时逐项检查。暂不支持 aria-labelledby 引用或图片提交按钮。列表行使用 li 或 listitem 角色。
 
 若表单初始隐藏，展开按钮须为 `type="button"`，标有“展开搜索”“打开搜索”“Open search”或“Show search”，并以 `aria-expanded="false"` 和 `aria-controls` 指向包含输入框的区域。页面应显示原控件，不能替换表单或列表。多个候选、已有输入、对话框或目标变化会中止操作。首版只支持这些结构，不访问在线站点。
+
+## 常驻搜索会话
+
+使用桌面版 0.3.0-rc.1 随附的 dsh 命令，在插件目录运行。只给本次 headless 启动加载专用补丁。不要将它写入日常配置，也不要与另一个搜索插件实例叠加。需要启动器能解析其自带的 dsh-agent 和 dsh-llm 包。
+
+```powershell
+$patch = Join-Path $env:TEMP ("skydive-" + [guid]::NewGuid() + ".yml")
+node ./profile.cjs --resident | Set-Content -Encoding ascii $patch
+dsh headless --patch $patch --permission-mode read-only -
+```
+
+收到 `ready` 后，每行输入一项搜索任务，例如「只调用一次 skydive_search 搜索 Rust，返回前两本书」。每行任务会使用模型额度，答复以单行 JSON 返回。只允许一次搜索，未成功读回时不会采信模型答复。由宿主在补丁最后一个插入项配置 `config.site`，默认使用内置示例。
+
+这是专用、单用户的会话。模型会看到该会话之前的对话，DSH 可能按自身设置保存记录。切换用户或目标前须退出并重新启动。忙时返回 `busy` 并丢弃新行。`/stop` 取消当前轮，等终态后再输入。`/quit`、输入断开或空闲五分钟会关闭会话。每轮 75 秒触发取消，工具仍限时 20 秒。若返回 `submission_outcome_unknown`，请先核对结果，勿重试。关闭后去掉临时补丁即可回到原模式。
+
+错误的 `type` 区分 `rejected`、`cancelled`、`search_timeout`、`turn_timeout`、`turn_failed` 及提交结果未知。若答复失败但 `search` 为 `verified`，页面已经成功读回，不要重复提交。
