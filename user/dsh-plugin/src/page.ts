@@ -1,4 +1,5 @@
-import { chromium, type JSHandle, type Page } from 'playwright-core'
+import type { JSHandle, Page } from 'playwright-core'
+import { EdgeHost } from './edge'
 import type { Action, SearchPort, State } from './engine'
 
 export interface Site {
@@ -10,32 +11,33 @@ export interface Site {
 }
 
 export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: Page) => Promise<T>,
-  mark?: (event: string) => void) {
+  mark?: (event: string) => void, shared?: EdgeHost) {
   const url = new URL(site.url)
   if (url.protocol !== 'file:' || url.host || !/^\/[a-z]:\/.*\.html$/i.test(url.pathname))
     throw Error('invalid_site')
-  signal.throwIfAborted()
-  mark?.('edge_start')
-  const browser = await chromium.launch({ channel: 'msedge', timeout: 10000 })
-  mark?.('edge_ready')
-  const close = () => { void browser.close().catch(() => {}) }
-  signal.addEventListener('abort', close, { once: true })
+  const host = shared ?? new EdgeHost()
   try {
-    signal.throwIfAborted()
-    const context = await browser.newContext({
-      serviceWorkers: 'block', acceptDownloads: false, offline: true,
-    })
-    await context.route('**/*', route =>
-      route.request().url() === site.url ? route.continue() : route.abort())
-    const page = await context.newPage()
-    mark?.('context_ready')
-    page.setDefaultTimeout(4000)
-    await page.goto(site.url, { waitUntil: 'domcontentloaded' })
-    if (page.url() !== site.url) throw Error('unexpected_target')
-    return await run(page)
+    return await host.use(signal, async browser => {
+      const context = await browser.newContext({
+        serviceWorkers: 'block', acceptDownloads: false, offline: true,
+      })
+      try {
+        await context.route('**/*', route =>
+          route.request().url() === site.url ? route.continue() : route.abort())
+        const page = await context.newPage()
+        mark?.('context_ready')
+        page.setDefaultTimeout(4000)
+        await page.goto(site.url, { waitUntil: 'domcontentloaded' })
+        signal.throwIfAborted()
+        host.signal.throwIfAborted()
+        if (page.url() !== site.url) throw Error('unexpected_target')
+        return await run(page)
+      } finally {
+        await context.close()
+      }
+    }, mark)
   } finally {
-    signal.removeEventListener('abort', close)
-    await browser.close()
+    if (!shared) await host.dispose()
   }
 }
 

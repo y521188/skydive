@@ -23,4 +23,6 @@ dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive
 
 内置示例应返回《Rust 程序设计》和《Rust 异步编程》。解压 npm 包后也可在 package 目录运行 `npm install --omit=dev --ignore-scripts` 再用上述补丁。取消试用只需下次启动时去掉补丁。
 
+支持宿主卸载回调时，默认按需启动 Edge，最多保留一个空闲进程 15 秒。每次仍使用全新上下文。专用搜索会话可设置插件配置 `prewarm: true`，让启动与首轮模型处理重叠。`reuse: false` 同时关闭预热和复用。
+
 仅宿主可设置 `config.site`，其中 `url` 为本地盘的 file URL，`input`、`submit`、`results` 和可选的 `open` 为 CSS 选择器。页面需监听 input 事件并在提交后一次性展示结果。不要配置含私人数据或有外部副作用的页面，关键词和标题会交给模型。工具限时 20 秒，取消会阻止后续派发。提交已派发且无法确认时会报告结果未知，请勿重试。
