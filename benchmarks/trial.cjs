@@ -18,7 +18,14 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
   }
   let resume, reply, started = false
   const controller = new AbortController()
-  let signal
+  let signal, port
+  const callers = new Set()
+  const abort = () => controller.abort()
+  function release() {
+    resume = undefined
+    for (const caller of callers) caller.removeEventListener('abort', abort)
+    callers.clear()
+  }
   class MeasuredPage extends SearchPage {
     async perform(action, signal) {
       await super.perform(action, signal)
@@ -43,28 +50,39 @@ exports.apply = (ctx, { scene, seed, mode, query }) => {
     ...searchTool(site),
     description: 'Search the local catalog. On CONTINUE call again with identical query. Stop once titles arrive.',
     async execute(args, context) {
-      if (args.query !== query || Object.keys(args).length !== 1 || (started && !resume))
+      if (args.query !== query || Object.keys(args).length !== 1 || (started && !resume) || signal?.aborted)
         throw Error('invalid_trial')
-      context.signal.throwIfAborted()
-      const abort = () => controller.abort()
-      context.signal.addEventListener('abort', abort, { once: true })
-      try {
-        reply = Promise.withResolvers()
-        if (!started) {
-          started = true
-          signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
-          withPage(site, signal, page => execute(new MeasuredPage(page, site, query), signal))
-            .then(result => reply.resolve(JSON.stringify(result)), error => reply.reject(error))
-            .finally(() => { resume = undefined })
-        } else {
-          const next = resume
-          resume = undefined
-          next()
-        }
-        return await reply.promise
-      } finally {
-        context.signal.removeEventListener('abort', abort)
+      if (context.signal.aborted) {
+        abort()
+        throw Error('stopped')
       }
+      // A CONTINUE response suspends this same task. Retain all cancellation
+      // sources until the browser has closed, including between tool calls.
+      callers.add(context.signal)
+      context.signal.addEventListener('abort', abort, { once: true })
+      reply = Promise.withResolvers()
+      if (!started) {
+        started = true
+        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+        withPage(site, signal, page => {
+          port = new MeasuredPage(page, site, query)
+          return execute(port, signal)
+        })
+          .then(result => {
+            if (signal.aborted) throw Error('stopped')
+            reply.resolve(JSON.stringify(result))
+          })
+          .catch(() => {
+            const code = signal.aborted ? 'stopped' : 'trial_failed'
+            reply.reject(Error(port?.dispatched ? 'submission_outcome_unknown: do not retry' : code))
+          })
+          .finally(release)
+      } else {
+        const next = resume
+        resume = undefined
+        next()
+      }
+      return reply.promise
     },
   })
 }

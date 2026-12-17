@@ -77,21 +77,20 @@ def run(exe, scene, mode, seed):
     with path.open("x", encoding="utf8") as output:
         failure = dict(**config, status="host_failure", first_ms=None, verified_ms=None)
         json.dump(failure, output)
-        output.flush()
-        proc = launch(exe, config)
-        timer = threading.Timer(75, proc.kill)
-        timer.start()
-        try:
-            record = collect(proc, config)
-            output.seek(0)
-            output.truncate()
-            json.dump(record, output, ensure_ascii=False, indent=2)
-            print({k: v for k, v in record.items() if k not in ("snapshots", "query")}, flush=True)
-        finally:
-            timer.cancel()
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+    proc = launch(exe, config)
+    timer = threading.Timer(75, proc.kill)
+    timer.start()
+    try:
+        record = collect(proc, config)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf8")
+        temp.replace(path)
+        print({k: v for k, v in record.items() if k not in ("snapshots", "query")}, flush=True)
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@
 
 ```powershell
 python -m unittest discover -s benchmarks
+node --test benchmarks/test_trial.cjs
 node benchmarks/offline.cjs
 ```
 
@@ -25,7 +26,7 @@ python benchmarks/summarize.py
 
 ## 探索样本 · 2026-12-17
 
-单台 Windows 11 x64，Edge 159.0.4402.55，Python 3.12.5，DSH 及模型如上，插件源自 62a0c2e（合入 #5 时仅首页说明变化）。两个场景各一对，均无排除。每格按分步 → 连续排列。按场景每侧至少 30 次的正式样本要求尚未满足。
+单台 Windows 11 x64，Edge 159.0.4402.55，Python 3.12.5，DSH 及模型如上，插件源自 62a0c2e（合入 #5 时仅首页说明变化）。样本在诊断脚本补强暂停取消、错误脱敏和落盘保护前采集，修复后仅做离线回归。两个场景各一对，均无排除。每格按分步 → 连续排列。按场景每侧至少 30 次的正式样本要求尚未满足。
 
 | 指标 | 直接输入 · 种子 1 | 先展开 · 种子 2 |
 | --- | --- | --- |
