@@ -112,7 +112,7 @@ dsh headless --patch $patch --permission-mode read-only -
 
 ### 自动发现 Windows 窗口
 
-在 windows 配置中用 `"executable":"C:\\\\Apps\\\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
+在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
 
 ## 本地先搜
 
