@@ -3,12 +3,14 @@ const { pathToFileURL } = require('node:url')
 const { join } = require('node:path')
 const { SearchPage, withPage } = require('../user/dsh-plugin/dist/page')
 const { execute } = require('../user/dsh-plugin/dist/engine')
+const { attachEdge } = require('../user/dsh-plugin/dist/edge')
 const { searchTool } = require('../user/dsh-plugin/dist')
 exports.name = 'search-trial'
 exports.inject = ['tools']
 
-exports.apply = (ctx, { scene, seed, mode, query, timing }) => {
+exports.apply = (ctx, { scene, seed, mode, query, timing, prewarm }) => {
   const mark = timing ? require('../monitoring/trace.cjs').observe(ctx) : () => {}
+  const host = prewarm ? attachEdge(ctx, true, mark) : undefined
   const url = pathToFileURL(join(__dirname, 'search.html'))
   url.searchParams.set('scene', scene)
   url.searchParams.set('seed', seed)
@@ -67,12 +69,12 @@ exports.apply = (ctx, { scene, seed, mode, query, timing }) => {
       reply = Promise.withResolvers()
       if (!started) {
         started = true
-        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000), ...(host ? [host.signal] : [])])
         withPage(site, signal, page => {
           mark('page')
           port = new MeasuredPage(page, site, query)
           return execute(port, signal, mark)
-        }, mark)
+        }, mark, host)
           .then(result => {
             mark('released')
             if (signal.aborted) throw Error('stopped')

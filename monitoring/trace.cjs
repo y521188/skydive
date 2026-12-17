@@ -7,6 +7,7 @@ const stages = new Set(('plugin attempt first_chunk first_output settled ' +
   'edge_start edge_ready context_ready rust_start rust_reply').split(' '))
 
 function observe(ctx, output = line => process.stdout.write(line)) {
+  if (!ctx.effect) return () => {}
   const origin = performance.now()
   let count = 0, active = true, next = 0, first = false, content = false
   const stop = []
@@ -48,7 +49,7 @@ function observe(ctx, output = line => process.stdout.write(line)) {
       }
     } else if (frame.type === 'end') mark('settled')
   })
-  ctx.on('dispose', () => {
+  ctx.effect(() => () => {
     active = false
     for (const unregister of stop) unregister()
   })
