@@ -46,6 +46,35 @@ test('diagnostics distinguish producer, validation and adapter without exposing 
   }
 })
 
+test('abort detaches a stalled input, then closes it without dispatching a late line', async () => {
+  for (const rejectLate of [false, true]) {
+    const stop = new AbortController()
+    const stalled = Promise.withResolvers()
+    const closed = Promise.withResolvers()
+    let calls = 0
+    async function* stream() {
+      try {
+        yield read
+        stop.abort()
+        yield await stalled.promise
+      } finally { closed.resolve() }
+    }
+    const run = runFlow(stream(), async () => { calls++; return 'ok' }, stop.signal)
+    let timer
+    try {
+      await Promise.race([assert.rejects(run, /cancelled: 1 verified/), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('waited for stalled input')), 3000)
+      })])
+    } finally {
+      clearTimeout(timer)
+      if (rejectLate) stalled.reject(Error('late'))
+      else stalled.resolve(click)
+    }
+    await closed.promise
+    assert.equal(calls, 1)
+  }
+})
+
 test('stop after readback preserves verified prefix and distinguishes timeout', async () => {
   for (const reason of ['cancelled', 'timeout']) {
     const stop = new AbortController()
