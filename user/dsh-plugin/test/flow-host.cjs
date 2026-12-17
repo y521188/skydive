@@ -31,7 +31,12 @@ async function native() {
   const window = spawn('powershell.exe', ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
     {windowsHide:true, stdio:['ignore','pipe','inherit']})
   try {
-    await once(window.stdout,'data',{signal:AbortSignal.timeout(10000)})
+    const signal = AbortSignal.timeout(10000)
+    const ready = await Promise.race([
+      once(window.stdout,'data',{signal}).then(([chunk]) => chunk.toString().trim()),
+      once(window,'exit',{signal}).then(() => 'exited'),
+    ])
+    assert.equal(ready, 'ready')
     run({kind:'windows',pid:window.pid,title:'Skydive test ' + window.pid,
       read:['state'],set:['topic'],click:[{key:'save',check:'state',equals:'saved A42'}]}, 'workspace-write')
   } finally {
