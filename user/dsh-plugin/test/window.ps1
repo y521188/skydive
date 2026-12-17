@@ -17,7 +17,20 @@ $status.Text = 'pending'
 [Windows.Automation.AutomationProperties]::SetAutomationId($status, 'state')
 foreach ($item in @($field,$button,$status)) { [void]$panel.Children.Add($item) }
 $button.Add_Click({ $status.Text = 'saved ' + $field.Text })
-$window.Add_ContentRendered({ [Console]::WriteLine('ready') })
+$dialog = [Windows.Window]::new()
+$dialog.Title = "Owned $PID"
+$dialog.Width = 120
+$dialog.Height = 80
+$dialog.ShowActivated = $false
+$child = [Windows.Controls.TextBox]::new()
+$child.Text = 'owned'
+[Windows.Automation.AutomationProperties]::SetAutomationId($child, 'nested')
+$dialog.Content = $child
+$window.Add_ContentRendered({
+    $dialog.Owner = $window
+    $dialog.Show()
+    [Console]::WriteLine('ready')
+})
 $timer = [Windows.Threading.DispatcherTimer]::new()
 $timer.Interval = [TimeSpan]::FromSeconds(30)
 $timer.Add_Tick({ $window.Close() })

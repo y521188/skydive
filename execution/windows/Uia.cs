@@ -30,6 +30,13 @@ class Uia {
         if (matches.Count == 0 && !known) return null;
         if (matches.Count != 1) throw new InvalidOperationException();
         var el = matches[0];
+        var parent = TreeWalker.RawViewWalker.GetParent(el);
+        while (parent != null && !Automation.Compare(parent, window)) {
+            if (parent.Current.ControlType == ControlType.Window || parent.Current.ProcessId != pid)
+                throw new InvalidOperationException();
+            parent = TreeWalker.RawViewWalker.GetParent(parent);
+        }
+        if (parent == null) throw new InvalidOperationException();
         if (known && !Automation.Compare(el, old)) throw new InvalidOperationException();
         if (el.Current.ProcessId != pid || el.Current.IsPassword) throw new InvalidOperationException();
         seen[id] = el;
