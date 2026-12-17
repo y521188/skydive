@@ -27,3 +27,11 @@ for (const [, name, body] of source.matchAll(/pub struct (\w+) \{([^}]+)\}/g)) {
 writeFileSync('dist/protocol.d.ts', declarations)
 writeFileSync('dist/protocol.js', 'exports.VERSION = ' + version + '\n')
 copyFileSync('sample.html', 'dist/sample.html')
+const { join } = require('node:path')
+const framework = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319')
+execFileSync(join(framework, 'csc.exe'), [
+  '/nologo', '/optimize+', '/out:dist/skydive-uia.exe', '/r:System.Web.Extensions.dll',
+  ...['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase'].map(name =>
+    '/r:' + join(framework, 'WPF', name + '.dll')),
+  join(__dirname, '../../execution/windows/Uia.cs'),
+], { stdio: 'inherit', windowsHide: true })
