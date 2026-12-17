@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 import { apply as register, type searchTool } from './index'
-import { consoleLoop } from './console'
+import { consoleLoop, TurnFailure, type Outcome } from './console'
 
 export const name = 'skydive-resident'
 export const inject = ['agents', 'tools', 'agentDefaultModel', 'sessions', 'permissionPresets']
@@ -63,18 +63,40 @@ export async function ask(agent: Agent, message: unknown, signal: AbortSignal) {
 // calls even if the model continues after an ambiguous submission.
 export class Gate {
   owner?: Agent
-  active?: { signal: AbortSignal; used: boolean; verified: boolean }
+  private active?: { signal: AbortSignal; state: Outcome }
+
+  async run(signal: AbortSignal, perform: () => Promise<string>) {
+    const turn: { signal: AbortSignal; state: Outcome } = { signal, state: 'unused' }
+    this.active = turn
+    try {
+      const answer = await perform()
+      signal.throwIfAborted()
+      if (turn.state !== 'verified') throw Error('missing_search')
+      return answer
+    } catch {
+      throw new TurnFailure(turn.state)
+    } finally {
+      this.active = undefined
+    }
+  }
+
   wrap(tool: Tool): Tool {
     return { ...tool, execute: async (args, ctx: { signal: AbortSignal; agent?: Agent }) => {
       const turn = this.active
-      if (!this.owner || ctx.agent !== this.owner || !turn || turn.used) throw Error('search_not_allowed')
-      turn.used = true
+      if (!this.owner || ctx.agent !== this.owner || !turn || turn.state !== 'unused') throw Error('search_not_allowed')
+      turn.state = 'pending'
       const signal = AbortSignal.any([turn.signal, ctx.signal])
-      signal.throwIfAborted()
-      const result = await tool.execute(args, { signal })
-      signal.throwIfAborted()
-      turn.verified = true
-      return result
+      try {
+        signal.throwIfAborted()
+        const result = await tool.execute(args, { signal })
+        turn.state = 'verified'
+        return result
+      } catch (e) {
+        const code = e instanceof Error ? e.message.split(':')[0] : ''
+        if (code === 'submission_outcome_unknown' || code === 'search_timeout') turn.state = code
+        else turn.state = signal.aborted || code === 'cancelled' ? 'cancelled' : 'rejected'
+        throw e
+      }
     } }
   }
 }
@@ -100,20 +122,13 @@ async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal) {
     lifetime.throwIfAborted()
     ctx.permissionPresets.set(agent.session, 'read-only')
     const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
-    return await consoleLoop(lines, lifetime, async (text, signal) => {
-      const turn = gate.active = { signal, used: false, verified: false }
-      try {
+    return await consoleLoop(lines, lifetime, (text, signal) =>
+      gate.run(signal, async () => {
         const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
         const answer = await ask(agent, message, signal)
         await ctx.sessions.flush(agent.session)
-        if (!turn.verified) throw Error('missing_search')
         return answer
-      } catch {
-        throw Error(turn.used ? 'submission_outcome_unknown' : 'turn_failed')
-      } finally {
-        gate.active = undefined
-      }
-    }, event => process.stdout.write(JSON.stringify(event) + '\n'))
+      }), event => process.stdout.write(JSON.stringify(event) + '\n'))
   } finally {
     gate.owner = undefined
     process.stdin.destroy()

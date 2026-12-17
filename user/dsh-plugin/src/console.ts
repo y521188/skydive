@@ -1,7 +1,14 @@
 import type { Interface } from 'node:readline'
 
+export type Outcome = 'unused' | 'pending' | 'verified' | 'rejected' | 'cancelled' |
+  'search_timeout' | 'submission_outcome_unknown'
+
+export class TurnFailure extends Error {
+  constructor(readonly search: Outcome) { super('turn_failed') }
+}
+
 type Run = (text: string, signal: AbortSignal) => Promise<string>
-type Output = (event: { type: string; text?: string }) => void
+type Output = (event: { type: string; text?: string; search?: Outcome }) => void
 
 export function consoleLoop(lines: Interface, lifetime: AbortSignal, run: Run, write: Output,
                             idleMs = 300000, turnMs = 75000) {
@@ -30,7 +37,7 @@ export function consoleLoop(lines: Interface, lifetime: AbortSignal, run: Run, w
       if (text.length > 2048 || text.startsWith('/')) return write({ type: 'invalid' })
       clearTimeout(timer)
       active = new AbortController()
-      timer = setTimeout(stop, turnMs)
+      timer = setTimeout(() => active?.abort('turn_timeout'), turnMs)
       let code = 0
       try {
         const answer = await run(text, active.signal)
@@ -38,8 +45,13 @@ export function consoleLoop(lines: Interface, lifetime: AbortSignal, run: Run, w
         write({ type: 'answer', text: answer })
       } catch (e) {
         code = 1
-        write({ type: e instanceof Error && e.message === 'submission_outcome_unknown'
-          ? e.message : active.signal.aborted ? 'cancelled' : 'turn_failed' })
+        const search = e instanceof TurnFailure ? e.search : undefined
+        const { aborted, reason } = active.signal
+        const stopped = reason === 'turn_timeout' ? 'turn_timeout' : 'cancelled'
+        const failed = !search || search === 'verified' || search === 'unused' ? 'turn_failed' : search
+        const type = search === 'submission_outcome_unknown' || search === 'pending'
+          ? 'submission_outcome_unknown' : aborted ? stopped : failed
+        write(search ? { type, search } : { type })
       } finally {
         clearTimeout(timer)
         active = undefined

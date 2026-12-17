@@ -68,3 +68,5 @@ dsh headless --patch $patch --permission-mode read-only -
 收到 `ready` 后，每行输入一项搜索任务，例如「只调用一次 skydive_search 搜索 Rust，返回前两本书」。每行任务会使用模型额度，答复以单行 JSON 返回。只允许一次搜索，未成功读回时不会采信模型答复。由宿主在补丁最后一个插入项配置 `config.site`，默认使用内置示例。
 
 这是专用、单用户的会话。模型会看到该会话之前的对话，DSH 可能按自身设置保存记录。切换用户或目标前须退出并重新启动。忙时返回 `busy` 并丢弃新行。`/stop` 取消当前轮，等终态后再输入。`/quit`、输入断开或空闲五分钟会关闭会话。每轮 75 秒触发取消，工具仍限时 20 秒。若返回 `submission_outcome_unknown`，请先核对结果，勿重试。关闭后去掉临时补丁即可回到原模式。
+
+错误的 `type` 区分 `rejected`、`cancelled`、`search_timeout`、`turn_timeout`、`turn_failed` 及提交结果未知。若答复失败但 `search` 为 `verified`，页面已经成功读回，不要重复提交。

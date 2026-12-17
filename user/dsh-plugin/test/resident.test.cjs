@@ -52,7 +52,7 @@ test('idle, timeout, and unload stop the driver', async () => {
     s.send('work')
     if (unload) s.host.abort()
     await s.exit
-    assert.equal(s.output.at(-1).type, 'cancelled')
+    assert.equal(s.output.at(-1).type, unload ? 'cancelled' : 'turn_timeout')
   }
 })
 
@@ -62,11 +62,11 @@ test('only the owner can start one search, even after failure', async () => {
   gate.owner = ctx.agent
   const tool = gate.wrap({ execute: async () => { throw Error('failed') } })
   await assert.rejects(tool.execute({}, ctx), /not_allowed/)
-  gate.active = { signal: ctx.signal, used: false, verified: false }
-  await assert.rejects(tool.execute({}, { ...ctx, agent: {} }), /not_allowed/)
-  await assert.rejects(tool.execute({}, ctx), /failed/)
-  await assert.rejects(tool.execute({}, ctx), /not_allowed/)
-  assert.equal(gate.active.verified, false)
+  await assert.rejects(gate.run(ctx.signal, async () => {
+    await assert.rejects(tool.execute({}, { ...ctx, agent: {} }), /not_allowed/)
+    await assert.rejects(tool.execute({}, ctx), /failed/)
+    await assert.rejects(tool.execute({}, ctx), /not_allowed/)
+  }), { search: 'rejected' })
 })
 
 test('each answer belongs to a new completed turn on the same agent', async () => {
@@ -91,4 +91,33 @@ test('each answer belongs to a new completed turn on the same agent', async () =
   await assert.rejects(pending)
   assert.ok(cancelled)
   assert.equal(listener, null)
+})
+
+test('turn errors reflect the tool outcome even when the agent absorbs failures', async () => {
+  for (const [error, expected, state] of [
+    ['invalid_query', 'rejected', 'rejected'],
+    ['search_timeout', 'search_timeout', 'search_timeout'],
+    ['cancelled', 'cancelled', 'cancelled'],
+    ['submission_outcome_unknown: do not retry', 'submission_outcome_unknown', 'submission_outcome_unknown'],
+    [null, 'turn_failed', 'verified'],
+  ]) {
+    const gate = new Gate()
+    gate.owner = {}
+    const tool = gate.wrap({ execute: async () => {
+      if (error) throw Error(error)
+      return 'verified'
+    } })
+    const s = loop((_, signal) => gate.run(signal, async () => {
+      const ctx = {agent: gate.owner, signal}
+      await tool.execute({}, ctx).catch(() => {})
+      await assert.rejects(tool.execute({}, ctx), /not_allowed/)
+      if (!error) throw Error('flush error with private details')
+      return 'false success'
+    }))
+    s.send('one')
+    await tick()
+    s.send('/quit')
+    await s.exit
+    assert.deepEqual(s.output.at(-1), { type: expected, search: state })
+  }
 })
