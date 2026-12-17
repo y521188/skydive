@@ -4,9 +4,10 @@ import { createInterface } from 'node:readline'
 import { runFlow } from './flow'
 import { permits, type Scope } from './edge-flow'
 
-export type WindowsFlow = Scope & { kind: 'windows'; pid: number; title: string }
+export type WindowsFlow = Scope & { kind: 'windows'; title: string } &
+  ({pid: number; executable?: never} | {executable: string; pid?: never})
 
-export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string>, signal: AbortSignal) {
+export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string> | null, signal: AbortSignal) {
   signal.throwIfAborted()
   const child = spawn(join(__dirname, 'skydive-uia.exe'), [], {
     stdio: ['pipe','pipe','ignore'], windowsHide: true, env: { SystemRoot: process.env.SystemRoot },
@@ -24,7 +25,13 @@ export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<stri
     return line.value
   }
   try {
-    child.stdin.write(JSON.stringify([String(scope.pid), scope.title]) + '\n')
+    const binding = scope.executable ? [scope.executable, scope.title, chunks ? 'run' : 'discover'] :
+      [String(scope.pid), scope.title]
+    child.stdin.write(JSON.stringify(binding) + '\n')
+    if (!chunks) {
+      if (!scope.executable) throw Error('discovery_disabled')
+      return JSON.parse(await receive())
+    }
     return await runFlow(chunks, async command => {
       if (!permits(scope, command)) throw Error('not_allowed')
       const [op, key, text] = command
