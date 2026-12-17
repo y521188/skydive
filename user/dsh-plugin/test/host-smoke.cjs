@@ -33,6 +33,9 @@ async function smoke() {
       ['不要搜索 Rust', null],
       ['搜索 刚才那个', null],
       ['搜索「Flutter」', 'Flutter 应用'],
+      ['帮我搜一下“Rust”，返回前1本书', 'Rust 程序设计'],
+      ['请搜一搜 "Python"', null],
+      ['搜一下“Rust”再打开第一项', null],
     ]) {
       proc.stdin.write(line + '\n')
       const response = await read()
@@ -41,7 +44,7 @@ async function smoke() {
     }
     proc.stdin.write('/quit\n')
     assert.equal(await exit, 0)
-    console.log('PASS: two local searches, host denial, ambiguous line and shutdown')
+    console.log('PASS: three local searches, host denials, ambiguous lines and shutdown')
   } finally {
     clearTimeout(timer)
     if (proc.exitCode === null) proc.kill()
