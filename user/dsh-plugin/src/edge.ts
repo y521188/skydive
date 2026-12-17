@@ -1,4 +1,4 @@
-import { chromium, type Browser } from 'playwright-core'
+import type { Browser } from 'playwright-core'
 
 type Mark = (name: string) => void
 type Slot = Promise<Browser | undefined>
@@ -17,6 +17,8 @@ export class EdgeHost {
 
   private start(mark?: Mark): Slot {
     try { mark?.('edge_start') } catch {}
+    // Registration and rejected requests should not initialize Playwright.
+    const { chromium } = require('playwright-core') as typeof import('playwright-core')
     const slot = chromium.launch({ channel: 'msedge', timeout: 10000 }).then(browser => {
       browser.once('disconnected', () => {
         if (this.spare === slot) this.take()

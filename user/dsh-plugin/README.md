@@ -25,4 +25,16 @@ dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive
 
 支持宿主卸载回调时，默认按需启动 Edge，最多保留一个空闲进程 15 秒。每次仍使用全新上下文。专用搜索会话可设置插件配置 `prewarm: true`，让启动与首轮模型处理重叠。`reuse: false` 同时关闭预热和复用。
 
+## 专用 Flash Low 会话
+
+默认注册工具时推迟加载 Playwright，首个有效搜索才需加载它。未使用搜索的会话可省去这段初始化。首次搜索本身仍承担这部分工作。
+
+若已登录 DSH 桌面版，可为单个 headless 任务生成临时补丁。它启用账号服务，选择 deepseek-flash 和 low 推理档，保持默认按需启动。生成补丁免费，下面的 dsh 命令消耗一次真实任务。不要将此补丁写入日常配置。
+
+```powershell
+$patch = Join-Path $env:TEMP ("skydive-" + [guid]::NewGuid() + ".yml")
+node ./profile.cjs | Set-Content -Encoding ascii $patch
+dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive_search 搜索 Rust，按顺序返回前两本书。工具不可用则停止。"
+```
+
 仅宿主可设置 `config.site`，其中 `url` 为本地盘的 file URL，`input`、`submit`、`results` 和可选的 `open` 为 CSS 选择器。页面需监听 input 事件并在提交后一次性展示结果。不要配置含私人数据或有外部副作用的页面，关键词和标题会交给模型。工具限时 20 秒，取消会阻止后续派发。提交已派发且无法确认时会报告结果未知，请勿重试。
