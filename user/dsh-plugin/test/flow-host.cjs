@@ -44,5 +44,8 @@ async function native() {
   }
 }
 
-if (process.argv.includes('--native')) native().catch(error => {console.error(error);process.exitCode = 1})
+if (process.argv.includes('--charmap')) require('./charmap.cjs')(run, plugin).catch(error => {
+  console.error(error); process.exitCode = 1
+})
+else if (process.argv.includes('--native')) native().catch(error => {console.error(error);process.exitCode = 1})
 else run('demo','read-only')

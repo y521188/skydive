@@ -110,6 +110,10 @@ dsh headless --patch $patch --permission-mode read-only -
 
 执行中断时，错误末尾的 `[input]` 表示等待或解析输入流时中断，`[validation]` 表示 Rust 校验阶段，`[adapter]` 表示平台适配器执行或验证阶段。该标记不包含指令内容，不能判断已派发的操作是否生效。
 
+### 真实应用离线联调
+
+在插件目录运行 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe" . --charmap`。测试新开 Windows 字符映射表，通过自动发现确认 104 编辑框，再按测试进程 PID 限定写入 A42，最后由独立进程读取原值。仅关闭本次启动的窗口，不点击复制。若已有同名窗口导致歧义，发现会失败。仅对系统字符映射表的 104 号 RICHEDIT50W 控件去掉一个末尾回车标记。
+
 ### 自动发现 Windows 窗口
 
 在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。

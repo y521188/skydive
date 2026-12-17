@@ -7,7 +7,9 @@ exports.apply = ctx => {
   class Offline extends LlmAdapter {
     async * stream({messages,tools,system}) {
       const native = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured windows'))
-      const plan = '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
+      const charmap = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('"104"'))
+      const plan = charmap ? '["set","104","A42"]\n["read","104"]' :
+        '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
       if (system?.startsWith('Return JSON Lines only.')) {
         const end = plan.indexOf('\n') + 1
         yield { type:'block-start', index:0, blockType:'text' }
@@ -31,7 +33,7 @@ exports.apply = ctx => {
       } else {
         const value = last.content.filter(c=>c.type==='text').map(c=>c.text).join('')
         assert.deepEqual(JSON.parse(value).steps.map(s=>s.value),
-          native ? ['A42','saved A42','saved A42'] : ['A42','saved','record-A42'])
+          charmap ? ['A42','A42'] : native ? ['A42','saved A42','saved A42'] : ['A42','saved','record-A42'])
         const text = 'verified-A42'
         yield { type:'block-start', index:0, blockType:'text' }
         yield { type:'text-delta', index:0, text }

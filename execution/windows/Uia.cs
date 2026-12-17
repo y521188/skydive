@@ -87,6 +87,16 @@ class Uia {
         object value;
         var text = el.TryGetCurrentPattern(ValuePattern.Pattern, out value)
             ? ((ValuePattern)value).Current.Value : el.Current.Name;
+        // Character Map's RichEdit provider includes the final paragraph marker.
+        // Strip exactly one CR here, never trim user input or other providers.
+        if (id == "104" && el.Current.ClassName == "RICHEDIT50W" && text != null &&
+            text.EndsWith("\r", StringComparison.Ordinal)) {
+            using (var proc = Process.GetProcessById(pid)) {
+                if (String.Equals(proc.MainModule.FileName, System.IO.Path.Combine(
+                    Environment.SystemDirectory, "charmap.exe"), StringComparison.OrdinalIgnoreCase))
+                    text = text.Substring(0, text.Length - 1);
+            }
+        }
         if (text != null && text.Length > 2048) throw new InvalidOperationException();
         return text;
     }
