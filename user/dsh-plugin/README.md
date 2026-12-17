@@ -138,3 +138,24 @@ dsh headless --patch $patch --permission-mode read-only -
 从源码目录可通过 `node test/host-smoke.cjs "D:\Apps\DeepSeek Harness.exe"` 做离线联调，请换成已安装桌面版的实际路径。测试在临时目录创建独立 DSH 环境，使用离线模型替身和拒绝 Python 搜索的工具策略，检查三次成功搜索、两次策略拒绝、三次不明确或复合输入拒绝和正常退出。
 
 在联调命令末尾追加 `--idle-model` 可单独检查空闲后的模型搜索。宿主就绪后等待 16 秒，离线替身分两段输出工具参数，中间间隔 1.2 秒。输出从写入指令到收到正确答复的耗时，仅用于本机诊断。
+
+## 跨窗口传值
+
+将以下对象用作 flow，替换程序、标题和控件 ID。两个程序需已启动。别名用 1 到 12 个英文字母，标题不得重复。仅在可信应用中开启，读回内容会进入模型上下文。
+
+```json
+{"kind":"group","windows":{
+  "src":{"kind":"windows","executable":"C:\\Demo\\Source.exe","title":"Source","read":["state"],"set":[],"click":[]},
+  "dst":{"kind":"windows","executable":"C:\\Demo\\Destination.exe","title":"Destination","read":["topic"],"set":["topic"],"click":[]}
+},"transfers":[["src_state","dst_topic"]]}
+```
+
+用 DISCOVER src 单独查看来源控件。在同一 plan 内逐行提交以下动作。set 的第三项只能是已观察的来源键。写入需 workspace-write 或 danger-full-access。只读观察可重复，发生错误后勿重放写入。
+
+```jsonl
+["read","src_state"]
+["set","dst_topic","src_state"]
+["read","dst_topic"]
+```
+
+在插件目录运行 node test/flow-host.cjs "$exe" . --group 验证两个临时 WPF 进程。$exe 指向 DSH 桌面程序。

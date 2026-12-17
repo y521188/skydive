@@ -6,7 +6,9 @@ import { windowsFlow, type WindowsFlow } from './windows-flow'
 import { instructions, planLines } from './planner'
 import { acquireStopKey } from './stop-key'
 
-export type Target = EdgeFlow | WindowsFlow | 'demo'
+import { routes, type Group } from './routes'
+
+export type Target = Group | EdgeFlow | WindowsFlow | 'demo'
 type Selection = { provider: string; model: string; reasoningEffort?: string }
 type Call = { signal: AbortSignal; agent?: { session: {id?:string}; model?: { current(): Selection } } }
 export interface FlowHost {
@@ -15,7 +17,7 @@ export interface FlowHost {
   tools: { register(tool: ReturnType<typeof flowTool>): void }
 }
 
-function target(config: Target): EdgeFlow | WindowsFlow {
+function target(config: Exclude<Target, Group>): EdgeFlow | WindowsFlow {
   if (config === 'demo') return {
     kind: 'edge', url: pathToFileURL(join(__dirname, 'flow.html')).href,
     read: ['result','state'], set: ['topic'], click: [{ key:'save', check:'state', equals:'saved' }],
@@ -37,12 +39,12 @@ function target(config: Target): EdgeFlow | WindowsFlow {
 }
 
 function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: EdgeHost, stream = false, stopKey = false) {
-  const scope = target(config)
+  const scope = config !== 'demo' && config.kind === 'group' ? routes(config, target) : target(config)
   const { read, set, click } = scope
   if (stream && scope.kind !== 'edge') throw Error('stream_requires_isolated_page')
   const syntax = 'Use ["set","id","value"], ["click","id"], ["wait","id","expected"], ["read","id"]. ' +
     '["watch","id","previous"] waits for a different value. Click automatically verifies its check. Scope ' +
-    JSON.stringify({read,set,click})
+    JSON.stringify({read,set,click}) + (scope.kind === 'group' ? scope.help : '')
   const input = stream ? 'goal' : 'plan'
   let busy = false
   return {
@@ -61,11 +63,12 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
       const stop = new AbortController()
       const signal = AbortSignal.any([call.signal, lifetime, stop.signal, AbortSignal.timeout(30000)])
       signal.throwIfAborted()
-      const discover = scope.kind === 'windows' && scope.executable && text === 'DISCOVER'
-      if (!discover && scope.kind === 'windows' && (set.length || click.length)) {
+      const discover = scope.kind === 'group' ? scope.discovery(text) : scope.kind === 'windows' && scope.executable && text === 'DISCOVER'
+      const checkWrite = () => {
         const mode = call.agent && ctx.get?.('permissionPresets')?.current(call.agent.session)
         if (!['workspace-write','danger-full-access'].includes(mode)) throw Error('native_write_denied')
       }
+      if (!discover && scope.kind !== 'edge' && (set.length || click.length)) checkWrite()
       busy = true
       let release: (() => Promise<void>) | undefined
       try {
@@ -75,7 +78,8 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
         const chunks = stream ? generate(ctx, call, syntax, text, signal) :
           (async function* () { yield text + '\n' })()
         const steps = scope.kind === 'edge' ? await edgeFlow(scope, chunks, signal, host)
-          : await windowsFlow(scope, chunks, signal)
+          : scope.kind === 'group' ? await scope.run(text, chunks, signal, checkWrite)
+          : await windowsFlow(scope, chunks, signal, checkWrite)
         signal.throwIfAborted()
         return JSON.stringify({steps})
       } catch (error) {

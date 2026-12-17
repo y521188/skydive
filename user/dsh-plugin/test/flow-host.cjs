@@ -28,6 +28,34 @@ function run(flow, permission) {
   console.log('PASS: offline DSH flow ' + marker)
 }
 
+async function group() {
+  const children = []
+  async function open() {
+    const executable = join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe')
+    const child = spawn(executable, ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
+      {windowsHide:true, stdio:['ignore','pipe','inherit']})
+    children.push(child)
+    const [data] = await once(child.stdout,'data',{signal:AbortSignal.timeout(10000)})
+    assert.equal(data.toString().trim(),'ready')
+    return {kind:'windows',executable,title:'Skydive test ' + child.pid,read:['state','topic'],set:[],click:[]}
+  }
+  try {
+    const src = await open(), dst = await open()
+    dst.set.push('topic')
+    dst.click.push({key:'save',check:'state',equals:'saved pending'})
+    run({kind:'group',windows:{src,dst},transfers:[['src_state','dst_topic']]}, 'workspace-write')
+    let tool
+    require(join(plugin,'dist')).apply({tools:{register(t) {
+      if (t.name === 'skydive_flow') tool = t
+    }}}, {flow:{...dst,set:[],click:[]},reuse:false})
+    const result = await tool.execute({plan:'["read","state"]'}, {signal:AbortSignal.timeout(8000)})
+    assert.equal(JSON.parse(result).steps[0].value,'saved pending')
+    console.log('PASS: independent group readback')
+  } finally {
+    for (const child of children) child.kill()
+  }
+}
+
 async function native() {
   const window = spawn('powershell.exe', ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
     {windowsHide:true, stdio:['ignore','pipe','inherit']})
@@ -68,4 +96,5 @@ else if (process.argv.includes('--charmap')) require('./charmap.cjs')(run, plugi
   console.error(error); process.exitCode = 1
 })
 else if (process.argv.includes('--native')) native().catch(error => {console.error(error);process.exitCode = 1})
+else if (process.argv.includes('--group')) group().catch(error => {console.error(error);process.exitCode = 1})
 else run('demo','read-only')

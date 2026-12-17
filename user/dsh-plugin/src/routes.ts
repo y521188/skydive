@@ -1,0 +1,81 @@
+import { openWindow, windowsFlow, type WindowsFlow } from './windows-flow'
+import { runFlow, type Command } from './flow'
+
+export type Group = {
+  kind: 'group'
+  windows: Record<string, WindowsFlow>
+  transfers: [string, string][]
+}
+
+export function routes(config: Group, validate: (scope: WindowsFlow) => unknown) {
+  const entries = Object.entries(structuredClone(config.windows))
+  if (entries.length < 2 || entries.length > 8) throw Error('invalid_group')
+  const titles = new Set<string>()
+  const read: string[] = [], set: string[] = []
+  const click: WindowsFlow['click'] = []
+  for (const [alias, scope] of entries) {
+    validate(scope)
+    if (!/^[A-Za-z]{1,12}$/.test(alias) || scope.kind !== 'windows' || !scope.executable ||
+        titles.has(scope.title.toUpperCase())) throw Error('invalid_window')
+    titles.add(scope.title.toUpperCase())
+    const qualify = (key: string) => {
+      const name = alias + '_' + key
+      if (name.length > 48) throw Error('invalid_key')
+      return name
+    }
+    read.push(...scope.read.map(qualify))
+    set.push(...scope.set.map(qualify))
+    click.push(...scope.click.map(c => ({...c, key:qualify(c.key), check:qualify(c.check)})))
+  }
+  const transfers = structuredClone(config.transfers)
+  if (!Array.isArray(transfers) || transfers.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
+      !read.includes(pair[0]) || !set.includes(pair[1]) || aliasOf(pair[0]) === aliasOf(pair[1])))
+    throw Error('invalid_transfer')
+  const windows = new Map(entries)
+  const discovery = (text: string) => text.startsWith('DISCOVER ') && windows.has(text.slice(9))
+  return {
+    kind:'group' as const, read, set, click, discovery,
+    help:' Use DISCOVER alias alone for metadata. Aliases ' + JSON.stringify([...windows.keys()]) +
+      '. For set, value MUST be a source key read earlier in this plan. Allowed [source,destination] ' +
+      JSON.stringify(transfers) + '. Read again to refresh before writing.',
+    async run(text: string, chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
+      if (discovery(text)) return windowsFlow(windows.get(text.slice(9))!, null, signal)
+      return execute(windows, transfers, chunks, signal, checkWrite)
+    },
+  }
+}
+
+const aliasOf = (key: string) => key.split('_')[0]
+const local = (key: string) => key.slice(key.indexOf('_') + 1)
+
+async function execute(windows: Map<string, WindowsFlow>, transfers: Group['transfers'],
+                       chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
+  const sessions = new Map<string, ReturnType<typeof openWindow>>()
+  const observed = new Map<string, string>()
+  const session = (key: string) => {
+    const alias = aliasOf(key)
+    const scope = windows.get(alias)
+    if (!key.includes('_') || !scope) throw Error('invalid_route')
+    if (!sessions.has(alias)) sessions.set(alias, openWindow(scope, signal, false, checkWrite))
+    return sessions.get(alias)!
+  }
+  try {
+    return await runFlow(chunks, async ([op,key,arg]) => {
+      const dest = session(key)
+      if (op === 'set') {
+        const value = observed.get(arg)
+        if (!transfers.some(([from,to]) => from === arg && to === key) ||
+            !value || Buffer.byteLength(value) > 2048 || /\p{Cc}/u.test(value)) throw Error('invalid_transfer')
+        return dest.send(['set',local(key),value], async () => {
+          if (await session(arg).send(['read',local(arg)]) !== value) throw Error('stale_source')
+        })
+      }
+      const command: Command = op === 'read' || op === 'click' ? [op,local(key)] : [op,local(key),arg!]
+      const value = await dest.send(command)
+      if (op !== 'click') observed.set(key,value)
+      return value
+    }, signal)
+  } finally {
+    for (const window of sessions.values()) window.close()
+  }
+}
