@@ -31,6 +31,7 @@ async function smoke() {
       ['搜索 Rust', 'Rust 程序设计\nRust 异步编程'],
       ['搜索 Python', null], // denied by the installed DSH guard
       ['不要搜索 Rust', null],
+      ['搜索 刚才那个', null],
       ['搜索「Flutter」', 'Flutter 应用'],
     ]) {
       proc.stdin.write(line + '\n')

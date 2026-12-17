@@ -8,9 +8,12 @@ test('local-first is opt-in and anchored to a single explicit command', () => {
   const profile = (...args) => JSON.parse(execFileSync(process.execPath, ['profile.cjs', ...args]))
   assert.equal(profile('--resident').at(-1).insert[0].config.localFirst, false)
   assert.equal(profile('--local-first').at(-1).insert[0].config.localFirst, true)
-  for (const query of ['Rust', '王菲', 'C++']) assert.deepEqual(parseSearch('搜索 ' + query), {query, limit:20})
+  for (const query of ['Rust', 'C++']) assert.deepEqual(parseSearch('搜索 ' + query), {query, limit:20})
+  for (const query of ['王菲', '猫或狗', '刚才那个', '先别搜'])
+    assert.deepEqual(parseSearch('搜索「' + query + '」'), {query, limit:20})
   assert.deepEqual(parseSearch('请在测试页搜索「Rust 入门」，返回前两本书'), {query:'Rust 入门', limit:2})
-  for (const line of ['不要搜索 Rust', '搜索 王菲然后删除', '搜索 Rust 并打开第一项', '搜索 「a」或「b」',
+  for (const line of ['搜索 猫或狗', '搜索 刚才那个', '搜索 先别搜', '搜索 王菲',
+    '不要搜索 Rust', '搜索 王菲然后删除', '搜索 Rust 并打开第一项', '搜索 「a」或「b」',
     '搜索 Rust？', '搜索「」', '搜索 https://example.com', '搜索 x\n', '搜索「a\u0000」', '搜索 ' + 'x'.repeat(129)])
     assert.equal(parseSearch(line), undefined, line)
 })
@@ -47,8 +50,9 @@ function fixture(change = '') {
 
 test('local result is data, model requires explicit selection, ordinary mode unchanged', async () => {
   const { log, run } = fixture()
-  assert.equal(await run('搜索 王菲，返回前两首曲名'), '搜索 其他\n答案')
-  await assert.rejects(run('改成其他的'), {search:'rejected'})
+  assert.equal(await run('搜索「王菲」，返回前两首曲名'), '搜索 其他\n答案')
+  for (const line of ['改成其他的', '搜索 猫或狗', '搜索 刚才那个', '搜索 先别搜'])
+    await assert.rejects(run(line), {search:'rejected'})
   assert.deepEqual(log, ['王菲'])
   assert.equal(await run('模型：查找 Rust'), 'model answer')
   assert.equal(await run('搜索 Rust', false), 'model answer')

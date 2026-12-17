@@ -12,11 +12,10 @@ export interface LocalIntent {
 // A dedicated line of user input only. Never parse a title, conversation,
 // or a partial model delta as an instruction.
 export function parseSearch(text: string): LocalIntent | undefined {
-  const match = /^(?:请)?(?:在测试页)?搜索(?: +((?:[\p{Script=Latin}\d][\p{Script=Latin}\d_+#.-]*|\p{Script=Han}{1,4}))| *「([^「」]+)」)(，返回前两(?:条|首曲名|本书))?$/u.exec(text)
+  const match = /^(?:请)?(?:在测试页)?搜索(?: +([\p{Script=Latin}\d][\p{Script=Latin}\d_+#.-]*)| *「([^「」]+)」)(，返回前两(?:条|首曲名|本书))?$/u.exec(text)
   if (!match || match[0] !== text) return
   const query = match[1] ?? match[2]
   if (query !== query.trim() || !query || query.length > 128 || /[\p{C}\p{Zl}\p{Zp}]/u.test(query)) return
-  if (match[1] && /然后|并|再|不要|取消|停止|是否|怎么|如何|改为|改成|还是|[吗呢吧么]$/.test(query)) return
   return { query, limit: match[3] ? 2 : 20 }
 }
 
