@@ -55,19 +55,23 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
   const start = performance.now()
   const results = []
   let pendingWrite = false
+  let phase: 'input' | 'validation' | 'adapter' = 'input'
   try {
     for await (const line of completeLines(chunks)) {
       signal.throwIfAborted()
       const ready = performance.now()
+      phase = 'validation'
       const command = await engine.authorize(line, results.length)
       signal.throwIfAborted()
       const sent = performance.now()
+      phase = 'adapter'
       pendingWrite = command[0] === 'click' || command[0] === 'set'
       const value = await dispatch(command, signal)
       signal.throwIfAborted()
       results.push({ op: command[0], key: command[1], value,
         readyMs: ready - start, dispatchedMs: sent - start, verifiedMs: performance.now() - start })
       pendingWrite = false
+      phase = 'input'
     }
     signal.throwIfAborted()
     if (!results.length) throw Error('empty_flow')
@@ -75,8 +79,8 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
   } catch {
     const reason = !signal.aborted ? 'rejected' : signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
     const outcome = pendingWrite ? 'write_unknown' : 'no_pending_write'
-    throw Object.assign(Error(`flow_${reason}: ${results.length} verified, ${outcome}: do not retry`),
-      { reason, outcome, verified: results })
+    throw Object.assign(Error(`flow_${reason}: ${results.length} verified, ${outcome}: do not retry [${phase}]`),
+      { reason, outcome, phase, verified: results })
   } finally {
     engine.close()
   }

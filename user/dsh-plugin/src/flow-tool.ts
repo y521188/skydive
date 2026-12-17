@@ -68,7 +68,7 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
         return JSON.stringify({steps})
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
-        if (/^flow_(cancelled|timeout|rejected): \d+ verified, (no_pending_write|write_unknown): do not retry$/.test(message))
+        if (/^flow_(cancelled|timeout|rejected): \d+ verified, (no_pending_write|write_unknown): do not retry \[(input|validation|adapter)\]$/.test(message))
           throw Error(message)
         throw Error(signal.aborted ? 'flow_aborted: do not retry' : 'flow_failed: do not retry')
       } finally {
