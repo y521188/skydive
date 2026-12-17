@@ -1,0 +1,81 @@
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import type { Frame } from '../dist/protocol'
+
+export type Command = ['read' | 'click', string] | ['set' | 'wait', string, string]
+export type Dispatch = (command: Command, signal: AbortSignal) => Promise<string>
+
+async function* completeLines(chunks: AsyncIterable<string>) {
+  let tail = '', size = 0
+  for await (const chunk of chunks) {
+    size += chunk.length
+    if (size > 32768) throw Error('flow_too_long')
+    const parts = (tail + chunk).split('\n')
+    tail = parts.pop()!
+    for (const line of parts) {
+      if (!line.trim()) continue
+      yield line
+    }
+  }
+  if (tail.trim()) throw Error('incomplete_command')
+}
+
+function scheduler(signal: AbortSignal) {
+  const child = spawn(join(__dirname, 'skydive-exec.exe'), ['--flow'], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { SystemRoot: process.env.SystemRoot },
+  })
+  const lines = createInterface({ input: child.stdout })
+  const replies = lines[Symbol.asyncIterator]()
+  const close = () => { child.kill(); lines.close(); signal.removeEventListener('abort', close) }
+  signal.addEventListener('abort', close, { once: true })
+  child.once('error', close)
+  child.stdin.once('error', close)
+  const task = randomUUID(), target = randomUUID()
+  return {
+    close,
+    async authorize(command: string, step: number): Promise<Command> {
+      const frame: Frame = { version: 1, task, target, step, command }
+      child.stdin.write(JSON.stringify(frame) + '\n')
+      const next = await replies.next()
+      if (next.done) throw Error('invalid_command')
+      const reply: Frame = JSON.parse(next.value)
+      if (reply.version !== 1 || reply.task !== task || reply.target !== target ||
+          reply.step !== step || reply.command !== command) throw Error('invalid_binding')
+      return JSON.parse(command)
+    },
+  }
+}
+
+// The producer and adapter must honor the same abort signal. Never replay a failed prefix.
+export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const engine = scheduler(signal)
+  const start = performance.now()
+  const results = []
+  let wrote = false
+  try {
+    for await (const line of completeLines(chunks)) {
+      signal.throwIfAborted()
+      const ready = performance.now()
+      const command = await engine.authorize(line, results.length)
+      signal.throwIfAborted()
+      const sent = performance.now()
+      if (command[0] === 'click' || command[0] === 'set') wrote = true
+      const value = await dispatch(command, signal)
+      signal.throwIfAborted()
+      results.push({ op: command[0], key: command[1], value,
+        readyMs: ready - start, dispatchedMs: sent - start, verifiedMs: performance.now() - start })
+    }
+    signal.throwIfAborted()
+    if (!results.length) throw Error('empty_flow')
+    return results
+  } catch {
+    if (wrote) throw Error('flow_may_have_changed_target: do not retry')
+    signal.throwIfAborted()
+    throw Error('flow_rejected')
+  } finally {
+    engine.close()
+  }
+}

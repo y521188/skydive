@@ -1,0 +1,49 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { runFlow } = require('../dist/flow')
+
+async function* chunks(...values) { yield* values }
+const read = '["read","status"]\n'
+const click = '["click","save"]\n'
+
+test('complete commands run before stream end and only after previous readback', async () => {
+  const log = []
+  async function* plan() {
+    yield '["set","title","'
+    assert.deepEqual(log, [])
+    yield '中文"]\n' + click
+    assert.deepEqual(log, ['set', 'click'])
+    yield read
+  }
+  const results = await runFlow(plan(), async ([op]) => {
+    await new Promise(resolve => setImmediate(resolve))
+    log.push(op)
+    return 'ok'
+  }, AbortSignal.timeout(5000))
+  assert.deepEqual(log, ['set','click','read'])
+  assert.ok(results[2].dispatchedMs >= results[1].verifiedMs)
+})
+
+test('no incomplete, malformed, oversized or repeated action reaches the adapter', async () => {
+  for (const text of ['', click.trim(), '{}\n', 'x'.repeat(32769), '["set","a",123]\n', click + click]) {
+    let n = 0
+    await assert.rejects(runFlow(chunks(text), async () => { n++; return 'ok' }, AbortSignal.timeout(5000)),
+      text === click + click ? /do not retry/ : /rejected/)
+    assert.equal(n, text === click + click ? 1 : 0)
+  }
+})
+
+test('cancellation and unknown outcome suppress all later dispatches', async () => {
+  for (const mode of ['before', 'during', 'error']) {
+    const stop = new AbortController()
+    let n = 0
+    if (mode === 'before') stop.abort()
+    await assert.rejects(runFlow(chunks(click + read), async () => {
+      n++
+      if (mode === 'error') throw Error('private')
+      stop.abort()
+      return 'late'
+    }, stop.signal), mode === 'before' ? /abort/i : /do not retry/)
+    assert.equal(n, mode === 'before' ? 0 : 1)
+  }
+})
