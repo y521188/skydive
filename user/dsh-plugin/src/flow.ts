@@ -54,7 +54,7 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
   const engine = scheduler(signal)
   const start = performance.now()
   const results = []
-  let wrote = false
+  let pendingWrite = false
   try {
     for await (const line of completeLines(chunks)) {
       signal.throwIfAborted()
@@ -62,19 +62,21 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
       const command = await engine.authorize(line, results.length)
       signal.throwIfAborted()
       const sent = performance.now()
-      if (command[0] === 'click' || command[0] === 'set') wrote = true
+      pendingWrite = command[0] === 'click' || command[0] === 'set'
       const value = await dispatch(command, signal)
       signal.throwIfAborted()
       results.push({ op: command[0], key: command[1], value,
         readyMs: ready - start, dispatchedMs: sent - start, verifiedMs: performance.now() - start })
+      pendingWrite = false
     }
     signal.throwIfAborted()
     if (!results.length) throw Error('empty_flow')
     return results
   } catch {
-    if (wrote) throw Error('flow_may_have_changed_target: do not retry')
-    signal.throwIfAborted()
-    throw Error('flow_rejected')
+    const reason = !signal.aborted ? 'rejected' : signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
+    const outcome = pendingWrite ? 'write_unknown' : 'no_pending_write'
+    throw Object.assign(Error(`flow_${reason}: ${results.length} verified, ${outcome}: do not retry`),
+      { reason, outcome, verified: results })
   } finally {
     engine.close()
   }

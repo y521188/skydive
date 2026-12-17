@@ -33,6 +33,23 @@ test('no incomplete, malformed, oversized or repeated action reaches the adapter
   }
 })
 
+test('stop after readback preserves verified prefix and distinguishes timeout', async () => {
+  for (const reason of ['cancelled', 'timeout']) {
+    const stop = new AbortController()
+    async function* plan() {
+      yield click
+      stop.abort(reason === 'timeout' ? new DOMException('', 'TimeoutError') : undefined)
+      yield read
+    }
+    await assert.rejects(runFlow(plan(), async () => 'saved', stop.signal), error => {
+      assert.equal(error.reason, reason)
+      assert.equal(error.outcome, 'no_pending_write')
+      assert.deepEqual(error.verified.map(r => r.value), ['saved'])
+      return true
+    })
+  }
+})
+
 test('cancellation and unknown outcome suppress all later dispatches', async () => {
   for (const mode of ['before', 'during', 'error']) {
     const stop = new AbortController()
@@ -43,7 +60,7 @@ test('cancellation and unknown outcome suppress all later dispatches', async () 
       if (mode === 'error') throw Error('private')
       stop.abort()
       return 'late'
-    }, stop.signal), mode === 'before' ? /abort/i : /do not retry/)
+    }, stop.signal), mode === 'before' ? /abort/i : /write_unknown: do not retry/)
     assert.equal(n, mode === 'before' ? 0 : 1)
   }
 })
