@@ -9,7 +9,9 @@ exports.apply = ctx => {
       const native = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured windows'))
       const charmap = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('"104"'))
       const calculator = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('num4Button'))
-      const plan = calculator ? '["click","num4Button"]\n["click","num2Button"]\n["read","CalculatorResults"]' :
+      const group = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured group'))
+      const plan = group ? '["read","src_state"]\n["set","dst_topic","src_state"]\n["click","dst_save"]' :
+        calculator ? '["click","num4Button"]\n["click","num2Button"]\n["read","CalculatorResults"]' :
         charmap ? '["set","104","A42"]\n["read","104"]' :
         '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
       if (system?.startsWith('Return JSON Lines only.')) {
@@ -35,7 +37,8 @@ exports.apply = ctx => {
       } else {
         const value = last.content.filter(c=>c.type==='text').map(c=>c.text).join('')
         const values = JSON.parse(value).steps.map(s=>s.value)
-        if (calculator) {
+        if (group) assert.deepEqual(values,['pending','pending','saved pending'])
+        else if (calculator) {
           assert.equal(values.length, 3)
           assert.match(values[0], /\s4$/)
           assert.match(values[1], /\s42$/)
