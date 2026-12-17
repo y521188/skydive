@@ -114,6 +114,10 @@ dsh headless --patch $patch --permission-mode read-only -
 
 在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
 
+### Windows 全局停止键
+
+在 flow 同级显式设置 `stopKey: true` 后，执行 skydive_flow 时可按 Ctrl + Alt + F9 取消本次调用。热键被占用时工具拒绝启动，结束后释放。不会记录按键内容。已派发的操作可能生效，热键不终止整个 DSH 对话，不影响其他工具。移除选项后仍可使用 DSH 停止。
+
 ## 本地先搜
 
 生成专用补丁时用 `node ./profile.cjs --local-first` 代替 `node ./profile.cjs --resident`，其余启动命令相同。这个选项已包含常驻模式。原来的常驻补丁继续走模型。

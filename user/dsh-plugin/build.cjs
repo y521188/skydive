@@ -31,6 +31,10 @@ copyFileSync('flow.html', 'dist/flow.html')
 const { join } = require('node:path')
 const framework = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319')
 execFileSync(join(framework, 'csc.exe'), [
+  '/nologo', '/optimize+', '/out:dist/skydive-stop.exe',
+  join(__dirname, '../../execution/windows/StopKey.cs'),
+], { stdio: 'inherit', windowsHide: true })
+execFileSync(join(framework, 'csc.exe'), [
   '/nologo', '/optimize+', '/out:dist/skydive-uia.exe', '/r:System.Web.Extensions.dll',
   ...['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase'].map(name =>
     '/r:' + join(framework, 'WPF', name + '.dll')),

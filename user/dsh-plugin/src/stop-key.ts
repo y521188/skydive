@@ -1,0 +1,50 @@
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+export async function acquireStopKey(controller: AbortController, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const child = spawn(join(__dirname, 'skydive-stop.exe'), [], {
+    windowsHide:true, stdio:['pipe','pipe','ignore'], env:{SystemRoot:process.env.SystemRoot},
+  })
+  let closing = false
+  const events = createInterface({ input:child.stdout })
+  const closed = new Promise<void>(resolve => child.once('close', () => {
+    if (!closing) controller.abort()
+    resolve()
+  }))
+  const release = async () => {
+    closing = true
+    child.stdin.end()
+    const kill = setTimeout(() => child.kill(), 1000)
+    try { await closed } finally { clearTimeout(kill); events.close() }
+  }
+  let cancel!: () => void
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const failed = () => {
+        if (!closing) controller.abort()
+        reject(Error('stop_key_unavailable'))
+      }
+      cancel = () => reject(Error('cancelled'))
+      signal.addEventListener('abort', cancel, {once:true})
+      child.once('error', failed)
+      child.stdin.once('error', failed)
+      events.once('close', failed)
+      let ready = false
+      events.on('line', line => {
+        if (ready || line !== 'ready') return failed()
+        ready = true
+        resolve()
+      })
+    })
+    signal.throwIfAborted()
+    return release
+  } catch {
+    await release()
+    if (signal.aborted && !controller.signal.aborted) signal.throwIfAborted()
+    throw Error('stop_key_unavailable')
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
