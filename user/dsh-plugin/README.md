@@ -23,6 +23,8 @@ dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive
 
 内置示例应返回《Rust 程序设计》和《Rust 异步编程》。解压 npm 包后也可在 package 目录运行 `npm install --omit=dev --ignore-scripts` 再用上述补丁。取消试用只需下次启动时去掉补丁。
 
+常驻会话可用 `node profile.cjs --resident --prewarm` 或 `node profile.cjs --local-first --prewarm` 提前启动 Edge。即使没有提交搜索也会占用资源，空闲 15 秒后释放。省略 `--prewarm` 即可关闭。
+
 支持宿主卸载回调时，默认按需启动 Edge，最多保留一个空闲进程 15 秒。每次仍使用全新上下文。专用搜索会话可设置插件配置 `prewarm: true`，让启动与首轮模型处理重叠。`reuse: false` 同时关闭预热和复用。
 
 关闭复用或宿主不支持卸载回调时，每次搜索都会关闭独立浏览器。成功后先关闭页面上下文，浏览器断开连接即可交回结果。进程清理仍会继续，命令行退出可能更晚。启用复用时，宿主卸载仍等待浏览器关闭完成。
