@@ -4,17 +4,21 @@ import os
 from pathlib import Path
 import subprocess
 import threading
+import sys
 import time
 
 from oracle import CATALOG, verdict, first_input
 
 ROOT = Path(__file__).resolve().parent
 HOME = ROOT / "runs" / "paired"
+sys.path.insert(0, str(ROOT.parent))
+from monitoring.timeline import host, receive
 
 
 def launch(exe, config):
     loader = exe.parent / "resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
-    patch = HOME / f"{config['scene']}-{config['seed']}-{config['mode']}.yml"
+    directory = ROOT / "runs" / "timing" if config.get("timing") else HOME
+    patch = directory / f"{config['scene']}-{config['seed']}-{config['mode']}.yml"
     patch.write_text(json.dumps([
         *[dict(id=name, disabled=False) for name in ("credentials", "authorization", "deepseek-account")],
         dict(id="agent-default-model", name="@deepseek-ai/dsh-agent-default-model",
@@ -37,7 +41,13 @@ def collect(proc, config):
     elapsed = lambda: round((time.monotonic() - start) * 1000, 2)
     record = dict(**config, calls=0, steps=0, snapshots=[], first_ms=None, verified_ms=None,
                   answer_ms=None, error=False, answer_ok=False)
+    if config.get("timing"):
+        record["events"] = []
     for line in proc.stdout:
+        if line.startswith(b"TIMING "):
+            if "events" in record:
+                receive(line, elapsed, record["events"])
+            continue
         if line.startswith(b"TRIAL "):
             snap = json.loads(line[6:])
             record["snapshots"].append([elapsed(), snap])
@@ -50,6 +60,8 @@ def collect(proc, config):
             event = json.loads(line)
         except ValueError:
             continue
+        if "events" in record:
+            host(event, elapsed, record["events"])
         if event.get("type") == "tool_call":
             record["calls"] += 1
             record["error"] |= event["tool"] != "skydive_search"
@@ -70,10 +82,14 @@ def collect(proc, config):
     return dict(**record, status=status, exit=code)
 
 
-def run(exe, scene, mode, seed):
-    HOME.mkdir(exist_ok=True, parents=True)
+def run(exe, scene, mode, seed, timing=False):
+    directory = ROOT / "runs" / "timing" if timing else HOME
+    directory.mkdir(exist_ok=True, parents=True)
     config = dict(scene=scene, mode=mode, seed=seed, query="王菲")
-    path = HOME / f"{scene}-{seed}-{mode}.json"
+    HOME.mkdir(exist_ok=True, parents=True)
+    if timing:
+        config["timing"] = True
+    path = directory / f"{scene}-{seed}-{mode}.json"
     with path.open("x", encoding="utf8") as output:
         failure = dict(**config, status="host_failure", first_ms=None, verified_ms=None)
         json.dump(failure, output)
@@ -97,8 +113,9 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", type=Path, required=True, help="DeepSeek Harness.exe (uses account quota)")
+    parser.add_argument("--timing", action="store_true", help="record diagnostic stage clocks separately")
     parser.add_argument("scene", choices=["visible", "delayed"])
     parser.add_argument("mode", choices=["step", "batch"])
     parser.add_argument("seed", type=int)
     args = parser.parse_args()
-    run(args.live.resolve(strict=True), args.scene, args.mode, args.seed)
+    run(args.live.resolve(strict=True), args.scene, args.mode, args.seed, args.timing)
