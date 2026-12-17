@@ -41,9 +41,23 @@ export class EdgeHost {
     return slot
   }
 
-  private async close(slot: Slot) {
+  private async close(slot: Slot, waitForExit = true) {
     const browser = await slot
-    await browser?.close()
+    if (!browser) return
+    if (waitForExit || !browser.isConnected()) {
+      await browser.close()
+    } else {
+      // A one-shot context is already closed. Playwright can keep waiting
+      // for the OS process after the browser connection is gone.
+      let done!: () => void
+      const disconnected = new Promise<void>(resolve => { done = resolve })
+      browser.once('disconnected', done)
+      try {
+        await Promise.race([browser.close(), disconnected])
+      } finally {
+        browser.off('disconnected', done)
+      }
+    }
     this.owned.delete(slot)
   }
 
@@ -90,11 +104,11 @@ export class EdgeHost {
     }
   }
 
-  async dispose() {
+  async dispose({ waitForExit = true } = {}) {
     this.disposed = true
     this.closing.abort()
     this.take()
-    await Promise.all([...this.owned].map(slot => this.close(slot)))
+    await Promise.all([...this.owned].map(slot => this.close(slot, waitForExit)))
   }
 }
 

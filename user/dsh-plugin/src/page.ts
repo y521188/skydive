@@ -39,7 +39,7 @@ export async function withPage<T>(site: Site, signal: AbortSignal, run: (page: P
       }
     }, mark)
   } finally {
-    if (!shared) await host.dispose()
+    if (!shared) await host.dispose({ waitForExit: false })
   }
 }
 
