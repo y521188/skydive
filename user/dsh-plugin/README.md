@@ -23,7 +23,7 @@ dsh headless --patch $patch --permission-mode read-only "只调用一次 skydive
 
 内置示例应返回《Rust 程序设计》和《Rust 异步编程》。解压 npm 包后也可在 package 目录运行 `npm install --omit=dev --ignore-scripts` 再用上述补丁。取消试用只需下次启动时去掉补丁。
 
-常驻会话可用 `node profile.cjs --resident --prewarm` 或 `node profile.cjs --local-first --prewarm` 提前启动 Edge。即使没有提交搜索也会占用资源，空闲 15 秒后释放。省略 `--prewarm` 即可关闭。
+常驻会话可用 `node profile.cjs --resident --prewarm` 或 `node profile.cjs --local-first --prewarm` 提前启动 Edge。每轮模型开始处理时，如果进程已经回收就重新预热，否则刷新 15 秒空闲计时。预热只准备独立进程，工具获准执行后才打开页面。即使没有提交搜索也会短暂占用资源。省略 `--prewarm` 即可关闭。
 
 支持宿主卸载回调时，默认按需启动 Edge，最多保留一个空闲进程 15 秒。每次仍使用全新上下文。专用搜索会话可设置插件配置 `prewarm: true`，让启动与首轮模型处理重叠。`reuse: false` 同时关闭预热和复用。
 
@@ -85,3 +85,5 @@ dsh headless --patch $patch --permission-mode read-only -
 只有整行匹配才执行。不匹配或权限拒绝时停止，本地失败不转交模型、不重复提交。恢复 `--resident` 后重新启动即可关闭本地先搜。
 
 从源码目录可通过 `node test/host-smoke.cjs "D:\Apps\DeepSeek Harness.exe"` 做离线联调，请换成已安装桌面版的实际路径。测试在临时目录创建独立 DSH 环境，使用离线模型替身和拒绝 Python 搜索的工具策略，检查三次成功搜索、两次策略拒绝、三次不明确或复合输入拒绝和正常退出。
+
+在联调命令末尾追加 `--idle-model` 可单独检查空闲后的模型搜索。宿主就绪后等待 16 秒，离线替身分两段输出工具参数，中间间隔 1.2 秒。输出从写入指令到收到正确答复的耗时，仅用于本机诊断。

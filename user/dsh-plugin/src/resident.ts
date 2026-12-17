@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
-import { apply as register, type searchTool } from './index'
+import { registerSearch as register, type searchTool } from './index'
+import type { EdgeHost } from './edge'
 import { localSearch, parseSearch, type Request, type Dispatcher } from './local'
 import { consoleLoop, TurnFailure, type Outcome } from './console'
 
@@ -34,11 +35,17 @@ interface Context {
   }): Promise<{ agent: Agent; dispose(): Promise<void> }> }
 }
 
-export async function ask(agent: Agent, message: unknown, signal: AbortSignal) {
+export async function ask(agent: Agent, message: unknown, signal: AbortSignal, warm?: Pick<EdgeHost, 'prewarm'>) {
   let answer = '', completed = false, started = false
   const off = agent.ctx.on('session/event', (session, event) => {
     if (session !== agent.session) return
-    if (event.type === 'turn/start') { started = true; answer = ''; completed = false }
+    if (event.type === 'turn/start') {
+      // Only the idle process. Wait for the authorized tool before opening any page.
+      if (!started && !signal.aborted) warm?.prewarm()
+      started = true
+      answer = ''
+      completed = false
+    }
     if (!started) return
     if (event.type === 'assistant/message') {
       answer = event.data.message.content.filter(c => c.type === 'text').map(c => c.text).join('')
@@ -119,7 +126,7 @@ export async function route(gate: Gate, tools: Dispatcher, text: string, signal:
   return gate.run(signal, () => model(prompt))
 }
 
-async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal, localFirst: boolean) {
+async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal, localFirst: boolean, warm?: EdgeHost) {
   await ctx.get('loader').await()
   lifetime.throwIfAborted()
   // Use the installed launcher's own DSH service types and message factory.
@@ -143,7 +150,7 @@ async function serve(ctx: Context, gate: Gate, lifetime: AbortSignal, localFirst
     return await consoleLoop(lines, lifetime, (text, signal) =>
       route(gate, ctx.tools, text, signal, localFirst, async prompt => {
         const message = createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } })
-        const answer = await ask(agent, message, signal)
+        const answer = await ask(agent, message, signal, warm)
         await ctx.sessions.flush(agent.session)
         return answer
       }), event => process.stdout.write(JSON.stringify(event) + '\n'))
@@ -158,10 +165,10 @@ export function apply(ctx: Context, config: Parameters<typeof register>[1] & { l
   const lifetime = new AbortController()
   const gate = new Gate()
   const exit = ctx.get('appExit')
-  register({ effect: setup => ctx.effect(setup), tools: {
+  const host = register({ effect: setup => ctx.effect(setup), tools: {
     register: tool => ctx.tools.register(gate.wrap(tool)),
   } }, config)
-  const run = serve(ctx, gate, lifetime.signal, config.localFirst === true)
+  const run = serve(ctx, gate, lifetime.signal, config.localFirst === true, config.prewarm ? host : undefined)
   ctx.effect(() => async () => { lifetime.abort(); await run.catch(() => {}) })
   void run.then(code => exit(code), () => {
     process.stderr.write('skydive_resident_failed\n')

@@ -43,6 +43,19 @@ test('idle process expires, failure evicts its lease', async t => {
   assert.equal(second.isConnected(), false)
 })
 
+test('prewarm refreshes the idle deadline without launching twice or opening a page', async t => {
+  const host = new EdgeHost()
+  t.after(() => host.dispose())
+  const first = await host.use(timed(), async browser => browser)
+  const refresh = t.mock.method(host.timer, 'refresh')
+  const marks = []
+  host.prewarm(mark => marks.push(mark))
+  assert.equal(refresh.mock.callCount(), 1)
+  assert.deepEqual(marks, [])
+  assert.deepEqual(first.contexts(), [])
+  await host.use(timed(), async browser => assert.equal(browser, first))
+})
+
 test('aborting one lease leaves a concurrent page intact', async t => {
   const host = new EdgeHost()
   t.after(() => host.dispose())

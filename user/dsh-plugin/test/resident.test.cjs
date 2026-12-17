@@ -93,6 +93,35 @@ test('each answer belongs to a new completed turn on the same agent', async () =
   assert.equal(listener, null)
 })
 
+test('only the first live turn start in this session can prewarm Edge', async () => {
+  const events = []
+  for (const cancel of [false, true]) {
+    const stop = new AbortController()
+    let emit
+    const agent = {
+      session: {},
+      ctx: { on(_, fn) { emit = fn; return () => { emit = null } } },
+      followup() {
+        emit({}, { type: 'turn/start' })
+        if (cancel) stop.abort()
+        events.push('start')
+        emit(this.session, { type: 'turn/start' })
+        emit(this.session, { type: 'turn/start' })
+        events.push('stream')
+        emit(this.session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'ok' }] } } })
+        emit(this.session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+      },
+      async whenIdle() {},
+      cancel() {},
+    }
+    const pending = ask(agent, 'search', stop.signal, { prewarm() { events.push('warm') } })
+    if (cancel) await assert.rejects(pending, { name: 'AbortError' })
+    else assert.equal(await pending, 'ok')
+    assert.equal(emit, null)
+  }
+  assert.deepEqual(events, ['start', 'warm', 'stream', 'start', 'stream'])
+})
+
 test('turn errors reflect the tool outcome even when the agent absorbs failures', async () => {
   for (const [error, expected, state] of [
     ['invalid_query', 'rejected', 'rejected'],

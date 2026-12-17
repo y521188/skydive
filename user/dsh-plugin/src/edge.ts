@@ -72,7 +72,11 @@ export class EdgeHost {
   }
 
   prewarm(mark?: Mark) {
-    if (this.disposed || this.spare) return
+    if (this.disposed) return
+    if (this.spare) {
+      this.timer?.refresh()
+      return
+    }
     const slot = this.start(mark)
     this.retain(slot)
     void slot.then(browser => {
