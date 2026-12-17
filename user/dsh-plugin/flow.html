@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Skydive offline form</title>
+<label>Title <input id="topic"></label>
+<button id="save">Save</button>
+<output id="state">pending</output>
+<p id="result"></p>
+<script>
+  const save = document.querySelector('#save')
+  save.onclick = () => {
+    const value = document.querySelector('#topic').value
+    save.disabled = true
+    setTimeout(() => {
+      document.querySelector('#result').textContent = 'record-' + value
+      document.querySelector('#state').textContent = 'saved'
+    }, 120)
+  }
+</script>

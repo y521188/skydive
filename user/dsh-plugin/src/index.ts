@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { attachEdge, type EdgeHost } from './edge'
+import { registerFlow, type FlowHost, type Target } from './flow-tool'
 import { execute } from './engine'
 import { resolveSite, type SearchTarget } from './controls'
 import { SearchPage, withPage } from './page'
@@ -50,11 +51,13 @@ export function searchTool(target?: SearchTarget, host?: EdgeHost) {
   }
 }
 
-export function apply(ctx: Host, config: { site?: SearchTarget; reuse?: boolean; prewarm?: boolean } = {}) {
-  registerSearch(ctx, config)
+type SearchConfig = { site?: SearchTarget; reuse?: boolean; prewarm?: boolean }
+export function apply(ctx: Host & FlowHost, config: SearchConfig & { flow?: Target } = {}) {
+  const host = registerSearch(ctx, config)
+  if (config.flow !== undefined) registerFlow(ctx, config.flow, host)
 }
 
-export function registerSearch(ctx: Host, config: Parameters<typeof apply>[1] = {}) {
+export function registerSearch(ctx: Host, config: SearchConfig = {}) {
   const host = config.reuse === false ? undefined : attachEdge(ctx, config.prewarm)
   ctx.tools.register(searchTool(config.site ?? {
     url: pathToFileURL(join(__dirname, 'sample.html')).href,

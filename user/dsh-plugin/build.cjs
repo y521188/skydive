@@ -27,6 +27,7 @@ for (const [, name, body] of source.matchAll(/pub struct (\w+) \{([^}]+)\}/g)) {
 writeFileSync('dist/protocol.d.ts', declarations)
 writeFileSync('dist/protocol.js', 'exports.VERSION = ' + version + '\n')
 copyFileSync('sample.html', 'dist/sample.html')
+copyFileSync('flow.html', 'dist/flow.html')
 const { join } = require('node:path')
 const framework = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319')
 execFileSync(join(framework, 'csc.exe'), [
