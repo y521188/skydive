@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Frame } from '../dist/protocol'
+import { shutdownProcess } from './process'
 
 export type Command = ['read' | 'click', string] | ['set' | 'wait' | 'watch', string, string]
 export type Dispatch = (command: Command, signal: AbortSignal) => Promise<string>
@@ -57,18 +58,18 @@ function scheduler(signal: AbortSignal) {
   })
   const lines = createInterface({ input: child.stdout })
   const replies = lines[Symbol.asyncIterator]()
-  const close = () => { child.kill(); lines.close(); signal.removeEventListener('abort', close) }
-  signal.addEventListener('abort', close, { once: true })
-  child.once('error', close)
-  child.stdin.once('error', close)
+  const state = shutdownProcess(child, lines, signal)
   const task = randomUUID(), target = randomUUID()
   return {
-    close,
+    close: state.close,
     async authorize(command: string, step: number): Promise<Command> {
+      signal.throwIfAborted()
+      if (state.closed) throw Error('invalid_command')
       const frame: Frame = { version: 1, task, target, step, command }
       child.stdin.write(JSON.stringify(frame) + '\n')
       const next = await replies.next()
-      if (next.done) throw Error('invalid_command')
+      signal.throwIfAborted()
+      if (state.closed || next.done) throw Error('invalid_command')
       const reply: Frame = JSON.parse(next.value)
       if (reply.version !== 1 || reply.task !== task || reply.target !== target ||
           reply.step !== step || reply.command !== command) throw Error('invalid_binding')
