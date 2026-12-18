@@ -11,8 +11,8 @@ export function shutdownProcess(child: ChildProcessByStdio<Writable, Readable, n
     closed = true
     signal.removeEventListener('abort', cancel)
     lines.close()
-    // EOF is safe after normal completion. Cancellation attempts a kill first,
-    // then still sends EOF so an OS denial does not leave protocol work queued.
+    // End input first so cooperative helpers can finish. Cancellation attempts
+    // termination immediately, while normal completion allows a one-second grace period.
     child.stdin.end()
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
     if (immediate) {
