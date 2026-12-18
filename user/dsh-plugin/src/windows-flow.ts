@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { runFlow, type Command } from './flow'
+import { shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
 
 export type WindowsFlow = Scope & { kind: 'windows'; title: string } &
@@ -26,7 +27,7 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
   })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   const events = lines[Symbol.asyncIterator]()
-  const state = lifecycle(child,lines,signal)
+  const state = shutdownProcess(child,lines,signal)
   const receive = async () => {
     const line = await events.next()
     signal.throwIfAborted()
@@ -61,28 +62,3 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
   }
 }
 
-function lifecycle(child: ChildProcessByStdio<Writable, Readable, null>,
-                   lines: ReturnType<typeof createInterface>, signal: AbortSignal) {
-  let closed = false
-  let deadline: NodeJS.Timeout | undefined
-  const shutdown = (immediate: boolean) => {
-    if (closed) return
-    closed = true
-    signal.removeEventListener('abort', cancel)
-    lines.close()
-    // EOF terminates the command loop and cannot authorize a pending write.
-    // A failed kill emits 'error' synchronously on Windows. Never kill recursively.
-    child.stdin.end()
-    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
-    if (immediate) child.kill()
-    else deadline = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill()
-    }, 1000)
-  }
-  const cancel = () => shutdown(true)
-  child.on('error', cancel)
-  child.stdin.on('error', cancel)
-  child.once('close', () => clearTimeout(deadline))
-  signal.addEventListener('abort', cancel, { once: true })
-  return { get closed() { return closed }, close() { shutdown(false) } }
-}
