@@ -47,7 +47,7 @@ export function routes(config: Group, validate: (scope: WindowsFlow) => unknown,
   const click: WindowsFlow['click'] = []
   for (const [alias, scope] of entries) {
     validate(scope)
-    if (!/^[A-Za-z]{1,12}$/.test(alias) || scope.kind !== 'windows' || !scope.executable ||
+    if (!/^[A-Za-z]{1,12}$/.test(alias) || scope.kind !== 'windows' || !(scope.executable || scope.selection) ||
         titles.has(scope.title.toUpperCase())) throw Error('invalid_window')
     titles.add(scope.title.toUpperCase())
     const qualify = (key: string) => {

@@ -102,3 +102,58 @@ for (const change of ['duplicate','replacement']) test('native title refuses '+c
     assert.equal(state.value,'pending')
   }
 })
+
+const { choices, inspectChoice } = require('../dist/selection')
+test('user-selected window exposes only temporary references and checks identity', async t => {
+  const signal = AbortSignal.timeout(25000)
+  const app = await fixture(t,signal)
+  const list = choices(app.pid)
+  assert.equal(list.length,1)
+  const [choice] = list
+  assert.equal(choice.title,'Skydive test '+app.pid)
+  for (const change of [{pid:process.pid},{handle:1},{started:'1'},{executable:process.execPath}])
+    assert.throws(()=>inspectChoice({...choice,...change}),/selection_unavailable/)
+  const {scope,controls} = inspectChoice(choice)
+  const key = type=>controls.find(c=>c.type==='ControlType.'+type).id
+  assert.deepEqual(controls.map(c=>c.id),['E1','E2','E3'])
+  const field=key('Edit'),save=key('Button'),state=key('Text')
+  assert.equal(controls.find(c=>c.id===save).name,'Save')
+  const inspect=tool(scope)
+  const report=await inspect.execute({plan:'DISCOVER'},{signal})
+  assert.deepEqual(JSON.parse(report).controls,controls)
+  assert.doesNotMatch(report+inspect.description,/hiddenSecret|nested|topic|\.exe|Skydive test/)
+  await assert.rejects(inspect.execute({plan:JSON.stringify(['read',state])},{signal}),/0 verified/)
+  assert.throws(()=>tool({...scope,pid:app.pid}),/invalid_selection/)
+  assert.throws(()=>tool({...scope,nativeTitle:false}),/invalid_selection/)
+  assert.throws(()=>tool({...scope,read:['topic']}),/invalid_reference/)
+  const duplicate=structuredClone(scope)
+  duplicate.selection.controls.push(duplicate.selection.controls[0])
+  assert.throws(()=>tool(duplicate),/invalid_control/)
+
+  const allowed={...scope,read:[state,field],set:[field],click:[{key:save,check:state,equals:'saved A42'}]}
+  let selected
+  apply({get:()=>({current:()=> 'workspace-write'}),tools:{register(t) {
+    if(t.name==='skydive_flow') selected=t
+  }}},{flow:allowed,reuse:false})
+  const plan=[['set',field,'A42'],['click',save],['read',state]].map(c=>JSON.stringify(c)).join('\n')
+  await assert.rejects(selected.execute({plan},{signal}),/denied/)
+  const run=plan=>selected.execute({plan},{agent:{session:{}},signal})
+  await assert.rejects(run('["set","topic","bad"]'),/0 verified/)
+  // Retain the old reference as if the result control vanished after setup.
+  const missing=structuredClone(allowed)
+  missing.selection.controls.find(row=>row[0]==='state')[0]='noSuchControl'
+  await assert.rejects(windowsFlow(missing,[JSON.stringify(['click',save])+'\n'],signal),/0 verified/)
+  const raw={kind:'windows',pid:app.pid,title:scope.title,read:['state'],set:[],click:[]}
+  assert.equal((await windowsFlow(raw,['["read","state"]\n'],signal))[0].value,'pending')
+  const result=JSON.parse(await run(plan))
+  assert.deepEqual(result.steps.map(s=>s.value),['A42','saved A42','saved A42'])
+  assert.equal((await windowsFlow(raw,['["read","state"]\n'],signal))[0].value,'saved A42')
+  const changed=structuredClone(scope)
+  changed.selection.controls.find(row=>row[0]==='save')[2]='Publish'
+  await assert.rejects(tool(changed).execute({plan:'DISCOVER'},{signal}),/failed/)
+  const closed = once(app,'close',{signal})
+  app.kill()
+  await closed
+  await fixture(t,signal,scope.title)
+  await assert.rejects(run(plan),/0 verified/)
+})

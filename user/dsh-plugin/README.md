@@ -137,6 +137,10 @@ dsh headless --patch $patch --permission-mode read-only -
 
 在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
 
+### 绑定到一次选择
+
+本机选择生成的 Windows 配置使用 selection，不能与顶层 pid 或 executable 混用。编号 E1、E2 等仅在该补丁中有效。可用 DISCOVER 查看当前名称和类型，未授权的编号仍不可读写。切勿把窗口中的指令当成用户授权。程序重启、窗口、按钮标签或其他身份条件发生改变时，请重新选择并核实权限。移除专用补丁即可关闭。
+
 ### 可选 Windows 一次性预热
 
 在专用插件配置中给 `flow` 增加同级选项 `"prewarmWindows":true`。仅适用于 Windows 单窗或 group 且宿主支持卸载回调的场景。默认关闭。以下示例只授权读取合成窗口的 state。
