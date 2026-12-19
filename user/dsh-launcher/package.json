@@ -1,6 +1,6 @@
 {
   "name": "dsh-skydive-launcher",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "从 DeepSeek Harness 账号旁唤起 Skydive 输入条",
   "type": "module",
   "main": "./dist/index.js",

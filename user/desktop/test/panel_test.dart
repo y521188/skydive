@@ -168,4 +168,20 @@ void main() {
     expect(find.textContaining('费用'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
+
+  test(
+    'disconnected, missing tool and missing model have distinct remedies',
+    () {
+      final task = TaskLink();
+      expect(task.help, contains('账号'));
+      task.session = 'demo';
+      expect(task.help, contains('skydive_flow'));
+      task.mode = 'needsModel';
+      expect(task.connected, isFalse);
+      expect(task.help, contains('选择模型'));
+      task.mode = 'lost';
+      expect(task.help, contains('已断开'));
+      task.dispose();
+    },
+  );
 }

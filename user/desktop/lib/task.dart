@@ -8,6 +8,14 @@ class TaskLink extends ChangeNotifier {
   bool stopRequested = false;
   String mode = 'offline', session = '', state = 'idle', detail = '';
   bool get busy => const {'sending', 'running', 'stopping'}.contains(state);
+  String get help => switch (mode) {
+    'needsModel' => '目标模式缺少模型。请在 DSH 选择模型，退出输入条后重新打开。',
+    'lost' => '会话连接已断开。请核对当前会话，从托盘退出输入条后重新打开。',
+    _ =>
+      session.isEmpty
+          ? '未连接 DSH 会话，请从账号旁的图标启动。也可手动复制。'
+          : '当前会话没有可用的 skydive_flow，请先配置授权窗口。也可手动复制。',
+  };
   bool get connected => mode == 'goal' || mode == 'plan';
 
   void start() {
@@ -48,7 +56,7 @@ class TaskLink extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _deadline?.cancel();
-    mode = 'offline';
+    mode = 'lost';
     if (busy) state = 'unknown';
     unawaited(host.invokeMethod<void>('disconnect'));
     notifyListeners();
@@ -113,9 +121,7 @@ extension _TaskCard on _PanelState {
             : task.connected
             ? '确认提交给 DSH'
             : '手动交给 DSH',
-        task.connected
-            ? '会话 …${task.session}。$prompt'
-            : '未连接已授权的执行工具。可以复制指令，手动粘贴到 DSH。',
+        task.connected ? '会话 …${task.session}。$prompt' : task.help,
         SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
