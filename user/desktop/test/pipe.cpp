@@ -37,6 +37,11 @@ int main() {
   assert(local.Poll(text) && text == "one");
   assert(local.Poll(text) && text == "two");
   assert(!local.Send("bad\nline"));
+  std::string backlog;
+  for (int i=0; i<1000; i++) backlog += "x\n";
+  assert(WriteFile(peer, backlog.data(), static_cast<DWORD>(backlog.size()), &n, nullptr));
+  assert(local.Poll(text) && text == "x");
   CloseHandle(peer);
+  for (int i=0; i<999; i++) assert(local.Poll(text) && text == "x");
   assert(!local.Poll(text));
 }
