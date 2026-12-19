@@ -21,7 +21,8 @@
   },
   "scripts": {
     "build": "node build.cjs && tsc",
-    "test": "node --test test/*.test.cjs"
+    "test": "node --test --test-concurrency=4 test/*.test.cjs",
+    "test:stress": "node --test test/*.test.cjs"
   },
   "dependencies": {
     "playwright-core": "1.66.0"
