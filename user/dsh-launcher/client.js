@@ -7,6 +7,22 @@ window.__ModuleLoader__.load({
     const slot = 'sidebar.footer.action'
 
     function apply(ctx) {
+      function selected() {
+        const rows=Object.values(ctx.sessions?.list?.getSnapshot()?.byId ?? {})
+        const active=rows.filter(row=>row.retainedBy?.mainView>0)
+        return active.length===1 ? active[0].id : true
+      }
+      let selectedId
+      function detach() {
+        if (typeof selectedId !== 'string') return
+        const old=selectedId
+        selectedId=undefined
+        void ctx.connection.rpc.call('/skydive-panel','detach',old,AbortSignal.timeout(2000)).catch(()=>{})
+      }
+      ctx.effect?.(()=>{
+        const stop=ctx.sessions?.list?.subscribe(()=>{ if (selectedId!==selected()) detach() })
+        return ()=>{stop?.();detach()}
+      })
       function Launcher() {
         const [anchor, setAnchor] = React.useState(null)
         const [status, setStatus] = React.useState('ready')
@@ -31,7 +47,8 @@ window.__ModuleLoader__.load({
           if (status === 'busy') return
           setStatus('busy')
           try {
-            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', true, AbortSignal.timeout(6000))
+            selectedId=selected()
+            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', selectedId, AbortSignal.timeout(6000))
             setStatus(result.ok ? 'ready' : 'failed')
           } catch {
             setStatus('failed')
@@ -60,6 +77,6 @@ window.__ModuleLoader__.load({
         name: slot, id: 'skydive-launcher', order: 10
       }, Launcher))
     }
-    return { inject: ['connection', 'slots'], apply }
+    return { inject: ['connection', 'slots', 'sessions'], apply }
   }
 })
