@@ -35,6 +35,8 @@ export async function acquireStopKey(controller: AbortController, signal: AbortS
       events.once('close', failed)
       let ready = false
       events.on('line', line => {
+        // Closing stdin does not discard a stop already queued on stdout.
+        if (ready && line === 'stop') return controller.abort()
         if (ready || line !== 'ready') return failed()
         ready = true
         resolve()

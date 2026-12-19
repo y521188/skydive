@@ -6,6 +6,31 @@ const { executable, spawnWindow } = require('./window.cjs')
 const { join } = require('node:path')
 const { acquireStopKey } = require('../dist/stop-key')
 const { apply } = require('../dist')
+const { PassThrough } = require('node:stream')
+
+test('a buffered stop still cancels during hotkey release, ordinary EOF does not', async t => {
+  let pendingStop = true
+  t.mock.method(cp,'spawn',()=>{
+    const child = Object.assign(new cp.ChildProcess(),{
+      pid:42,stdin:new PassThrough(),stdout:new PassThrough(),
+    })
+    process.nextTick(()=>child.stdout.write('ready\n'))
+    child.stdin.once('finish',()=>{
+      if (pendingStop) child.stdout.write('st')
+      child.stdout.end(pendingStop ? 'op\r\n' : '')
+      child.stdout.once('end',()=>child.emit('close',0,null))
+    })
+    return child
+  })
+  t.mock.method(require('../dist/windows-flow'),'windowsFlow',async()=>({controls:[]}))
+  let tool
+  const flow={kind:'windows',executable:'C:\\Demo.exe',title:'test',read:[],set:[],click:[]}
+  apply({tools:{register(value){if(value.name==='skydive_flow')tool=value}}},{flow,stopKey:true,reuse:false})
+  const run=()=>tool.execute({plan:'DISCOVER'},{signal:AbortSignal.timeout(5000)})
+  await assert.rejects(run(),/flow_aborted: do not retry/)
+  pendingStop=false
+  assert.deepEqual(JSON.parse(await run()),{controls:[]})
+})
 
 test('exclusive hotkey blocks competing flows and is released after task', async () => {
   const controller = new AbortController()
