@@ -76,3 +76,14 @@ test('unresponsive host is quarantined without blocking the cancellation receipt
   await Promise.resolve()
   assert.ok(!events.some(e=>e.state==='verified'))
 })
+test('busy rejection consumes the id but does not steal stop from the active task',async()=>{
+  const {requests,run,bridge}=setup()
+  const first=run('读取 state')
+  await run('读取 state',2)
+  await bridge.receive({v:1,op:'stop',id:1})
+  assert.equal(requests[0].batch.signal.aborted,true)
+  requests[0].finish(read)
+  await first
+  await run('读取 state',2)
+  assert.equal(requests.length,1)
+})
