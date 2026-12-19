@@ -101,6 +101,29 @@ test('a failed launch falls back before binding, never after a failed binding', 
   assert.deepEqual(attempts,[['--prewarm'],[],['--prewarm']])
 })
 
+test('missing pipes on asynchronous launch failure leave no standby or unhandled error', async t=>{
+  const scope = await window(t)
+  const spawn = cp.spawn
+  const attempts = []
+  t.mock.method(cp,'spawn',(file,args,options)=>{
+    if (!file.endsWith('skydive-uia.exe')) return spawn(file,args,options)
+    attempts.push(args)
+    if (args.length===0) return spawn(file,args,options)
+    // Node can return before it sets up the pipes on resource exhaustion.
+    const failed = new cp.ChildProcess()
+    process.nextTick(()=>{
+      failed.emit('error',Object.assign(Error('no pipes'),{code:'EMFILE'}))
+      failed.emit('close',-1,null)
+    })
+    return failed
+  })
+  const {run,dispose} = register(t,scope)
+  assert.equal(JSON.parse(await run(read)).steps[0].value,'pending')
+  await nextTurn()
+  assert.deepEqual(attempts,[['--prewarm'],[],['--prewarm']])
+  await dispose()
+})
+
 test('one standby serves only the first permitted group binding', async t=>{
   const helpers = observe(t)
   const src = await window(t), dst = await window(t)

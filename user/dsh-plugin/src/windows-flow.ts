@@ -22,9 +22,19 @@ export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<stri
 
 type Helper = ChildProcessByStdio<Writable, Readable, null>
 function launch(args: string[]): Helper {
-  return spawn(join(__dirname, 'skydive-uia.exe'), args, {
+  const child = spawn(join(__dirname, 'skydive-uia.exe'), args, {
     stdio: ['pipe','pipe','ignore'], windowsHide: true, env: { SystemRoot: process.env.SystemRoot },
   })
+  // On EMFILE/ENFILE Node may queue an error before creating either pipe.
+  // Report failure here and handle the deferred notification on this child only.
+  if (!child.pid || !child.stdin || !child.stdout) {
+    child.on('error', () => {})
+    child.stdin?.on('error', () => {})
+    child.stdin?.end()
+    if (child.pid) child.kill()
+    throw Error('uia_unavailable')
+  }
+  return child
 }
 
 // One unbound helper per registration. A task takes ownership permanently.
