@@ -59,12 +59,18 @@ test('stop before heartbeat removes queued action',async()=>{
   let sent=0
   const c=lease(()=>{})
   c.defer(()=>sent++)
+  const stale=c.challenge
   c.drop()
   c.renew(c.id)
   assert.equal(sent,0)
   c.defer(()=>sent++)
   c.renew(c.id)
   c.renew(c.id)
+  assert.equal(sent,0)
+  assert.equal(c.confirm(stale),false)
+  const fresh=c.challenge
+  assert.equal(c.confirm(fresh),true)
+  assert.equal(c.confirm(fresh),false)
   assert.equal(sent,1)
   c.close()
 })
