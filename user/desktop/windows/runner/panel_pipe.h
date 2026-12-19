@@ -58,7 +58,8 @@ class PanelPipe {
       hello_.clear();
     }
     DWORD available = 0;
-    if (!PeekNamedPipe(handle_, nullptr, 0, nullptr, &available, nullptr))
+    if (buffer_.find('\n') == std::string::npos &&
+        !PeekNamedPipe(handle_, nullptr, 0, nullptr, &available, nullptr))
       return Close();
     if (available) {
       char bytes[4096];
