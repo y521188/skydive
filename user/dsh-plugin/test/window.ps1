@@ -1,7 +1,8 @@
+param([string]$Title, [switch]$SecondField)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
 $window = [Windows.Window]::new()
-$window.Title = if ($args[0]) { $args[0] } else { "Skydive test $PID" }
+$window.Title = if ($Title) { $Title } else { "Skydive test $PID" }
 $window.Width = 340
 $window.Height = 180
 $window.ShowActivated = $false
@@ -19,6 +20,11 @@ $status = [Windows.Controls.TextBlock]::new()
 $status.Text = 'pending'
 [Windows.Automation.AutomationProperties]::SetAutomationId($status, 'state')
 foreach ($item in @($field,$button,$status)) { [void]$panel.Children.Add($item) }
+if ($SecondField) {
+    $extra = [Windows.Controls.TextBox]::new()
+    [Windows.Automation.AutomationProperties]::SetAutomationId($extra, 'extra')
+    [void]$panel.Children.Add($extra)
+}
 $button.Add_Click({ $status.Text = 'saved ' + $field.Text })
 $dialog = [Windows.Window]::new()
 $dialog.Title = "Owned $PID"
