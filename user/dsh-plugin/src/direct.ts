@@ -159,6 +159,8 @@ export function apply(ctx:Context, config:{flow:WindowsFlow;stopKey?:boolean}) {
   const run = serve(ctx,gate,signal,permissionMode!)
   ctx.effect(()=>async()=>{ cancel(); process.off('SIGINT',cancel); await run.catch(()=>{}) })
   void run.then(text=>{
+    // Cancellation can arrive after dispatch while the host disposes the session.
+    if (signal.aborted) return fail(fault(signal,true))
     process.stdout.write(text+'\n')
     exit(0)
   },fail)
