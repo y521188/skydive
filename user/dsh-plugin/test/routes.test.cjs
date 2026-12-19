@@ -26,9 +26,9 @@ test('explicit cross-window routes, stale reads, replay and cancellation', async
   const window = async () => ({kind:'windows', executable, title:'Skydive test ' + (await open()).pid,
     read:['state','topic'],set:['topic'],click:[{key:'save',check:'state',equals:'saved '}]})
   const a = await window(), b = await window()
-  const config = {kind:'group',windows:{a,b},transfers:[['a_state','b_topic']]}
+  const config = {kind:'group',windows:{a,b},transfers:[['a_state','b_topic','pending']]}
   assert.throws(()=>tool({...config,windows:{a,b:a}}))
-  assert.throws(()=>tool({...config,transfers:[['a_state','a_topic']]}))
+  assert.throws(()=>tool({...config,transfers:[['a_state','a_topic','pending']]}))
   const selected = tool(config)
   const call = {signal,agent:{session:{}}}
   const run = (...lines) => selected.execute({plan:lines.join('\n')},call)
@@ -50,6 +50,9 @@ test('explicit cross-window routes, stale reads, replay and cancellation', async
   setTimeout(()=>cancel.abort(),150)
   await assert.rejects(task,/cancelled/)
   assert.equal(await check(),'')
-  await assert.rejects(run(read,read,copy,copy),/3 verified.*validation/)
+  // The earlier click changed a_state, so refreshing the observation alone cannot authorize it.
+  await assert.rejects(run(read,read,copy),/2 verified, no_pending_write.*validation/)
+  const updated = tool({...config,transfers:[['a_state','b_topic','saved ']]})
+  await assert.rejects(updated.execute({plan:[read,read,copy,copy].join('\n')},call),/3 verified.*validation/)
   assert.equal(await check(),'saved ')
 })

@@ -143,7 +143,9 @@ dsh headless --patch $patch --permission-mode read-only -
 
 Windows 在本次计划的每次点击前，都会重新检查同一窗口里先前写入的编辑框。跨窗口传值还会重新读取来源，与传值时的内容对比。若控件失效或内容改变，任务停止，先前填写的文字不会自动撤销。即使后续又读取过来源，也不会用新读到的值覆盖原有核对依据。检查和点击之间仍存在时间差，无法保证跨进程原子性。
 
-如果业务要求来源必须等于某个确定值，可用 `["wait","src_state","B111"]` 替换下方第一步，等待并记录该值。单纯 read 只会读取当前内容。click 的 equals 用于点击后核对结果，无法预防一开始就读到了错误的业务数据。
+每条 `transfers` 必须写成 `[来源键, 目标键, 精确预期值]`。旧版二元配置会被拒绝，迁移时请从独立可信的依据填写第三项，同一键对仅保留一条规则。预期值须是非空、有效的 Unicode 字符串，最多 2048 个 UTF-8 字节，不含控制字符。大小写、空格和 Unicode 表示形式均须一致。预期值以明文存入配置，请勿使用敏感内容。
+
+下例只允许传递 `B111`。最近一次 read、wait 或 watch 如果读到 `nB111`，set 会在派发给目标前被拒绝，后续步骤停止。此前已执行的动作不会撤销。若来源还在更新，可用 `["wait","src_state","B111"]` 代替第一步。不能提前确认值时，请将 transfers 和各窗口的 set、click 设为空数组，仅做读取。独立配置的 click 可以单独执行，equals 只在点击后验证结果。
 
 将以下对象用作 flow，替换程序、标题和控件 ID。两个程序需已启动。别名用 1 到 12 个英文字母，标题不得重复。仅在可信应用中开启，读回内容会进入模型上下文。
 
@@ -151,7 +153,7 @@ Windows 在本次计划的每次点击前，都会重新检查同一窗口里先
 {"kind":"group","windows":{
   "src":{"kind":"windows","executable":"C:\\Demo\\Source.exe","title":"Source","read":["state"],"set":[],"click":[]},
   "dst":{"kind":"windows","executable":"C:\\Demo\\Destination.exe","title":"Destination","read":["topic"],"set":["topic"],"click":[]}
-},"transfers":[["src_state","dst_topic"]]}
+},"transfers":[["src_state","dst_topic","B111"]]}
 ```
 
 用 DISCOVER src 单独查看来源控件。在同一 plan 内逐行提交以下动作。set 的第三项只能是已观察的来源键。写入需 workspace-write 或 danger-full-access。只读观察可重复，发生错误后勿重放写入。
