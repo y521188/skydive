@@ -4,7 +4,7 @@ import {link} from './link.js'
 
 const exe=fileURLToPath(new URL('../runtime/skydive.exe',import.meta.url))
 export const inject=['connection','webServer']
-type Reply={ok:true;value:null}|{ok:false;error:{code:string;message:string;details:object}}
+type Reply={ok:true;value:null|string}|{ok:false;error:{code:string;message:string;details:object}}
 type Handler=(method:string,data:unknown,signal:AbortSignal,peer:{principal:{kind:string}})=>Promise<Reply>
 type Host=Parameters<typeof link>[0] & {
   connection:{rpc:{handle(route:string,fn:Handler):void}}
@@ -26,7 +26,8 @@ export function apply(ctx:Host) {
   })
   ctx.connection.rpc.handle('/skydive-panel',async(method,data,signal,peer)=>{
     if (peer?.principal?.kind!=='owner'||signal.aborted||process.platform!=='win32') return denied
-    if(method==='detach' && data===current?.task.session && current) { clear(); return ok }
+    if(method==='renew' && typeof data==='string') return current?.clientLease.renew(data)?ok:denied
+    if(method==='detach' && data===current?.clientLease.id && current) { clear(); return ok }
     if(method!=='show' || (data!==true && (typeof data!=='string'||!/^[-A-Za-z0-9_.:]{1,160}$/.test(data)))) return denied
     if(current && current.task.session!==data) clear()
     let child
@@ -38,9 +39,10 @@ export function apply(ctx:Host) {
       child=spawn(exe,[],{detached:true,stdio:'ignore'})
       child.unref()
     }
+    const id=current?.clientLease.id ?? null
     return new Promise<Reply>(resolve=>{
       child.once('error',()=>{if(current?.child===child)clear();resolve(denied)})
-      child.once('spawn',()=>resolve(ok))
+      child.once('spawn',()=>resolve({ok:true,value:id}))
     })
   })
 }

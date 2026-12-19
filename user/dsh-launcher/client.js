@@ -12,11 +12,14 @@ window.__ModuleLoader__.load({
         const active=rows.filter(row=>row.retainedBy?.mainView>0)
         return active.length===1 ? active[0].id : true
       }
-      let selectedId
+      let selectedId, ticket, timer, generation=0
       function detach() {
-        if (typeof selectedId !== 'string') return
-        const old=selectedId
+        generation++
+        clearInterval(timer)
+        const old=ticket
+        ticket=undefined
         selectedId=undefined
+        if (!old) return
         void ctx.connection.rpc.call('/skydive-panel','detach',old,AbortSignal.timeout(2000)).catch(()=>{})
       }
       ctx.effect?.(()=>{
@@ -47,8 +50,21 @@ window.__ModuleLoader__.load({
           if (status === 'busy') return
           setStatus('busy')
           try {
+            const attempt=++generation
+            clearInterval(timer)
             selectedId=selected()
             const result = await ctx.connection.rpc.call('/skydive-panel', 'show', selectedId, AbortSignal.timeout(6000))
+            if(result.ok && typeof result.value==='string' && generation===attempt && selected()===selectedId){
+              ticket=result.value
+              timer=setInterval(async()=>{
+                if(generation!==attempt) return
+                if(selected()!==selectedId) return detach()
+                try {
+                  const pong=await ctx.connection.rpc.call('/skydive-panel','renew',ticket,AbortSignal.timeout(1800))
+                  if(!pong.ok && generation===attempt) detach()
+                } catch { if(generation===attempt) detach() }
+              },900)
+            }
             setStatus(result.ok ? 'ready' : 'failed')
           } catch {
             setStatus('failed')
