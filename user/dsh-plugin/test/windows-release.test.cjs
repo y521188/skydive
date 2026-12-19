@@ -2,8 +2,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { once } = require('node:events')
+const { spawnWindow } = require('./window.cjs')
 const { setTimeout: delay } = require('node:timers/promises')
-const { join } = require('node:path')
 const { openWindow } = require('../dist/windows-flow')
 
 async function bounded(pending) {
@@ -17,8 +17,7 @@ async function bounded(pending) {
 
 async function setup(t) {
   const signal = AbortSignal.timeout(16000)
-  const app = cp.spawn('powershell.exe',['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
-    {windowsHide:true,stdio:['ignore','pipe','inherit']})
+  const app = spawnWindow()
   t.after(()=>app.kill())
   assert.equal((await once(app.stdout,'data',{signal}))[0].toString().trim(),'ready')
   const spawn = cp.spawn

@@ -1,15 +1,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
 const { once } = require('node:events')
-const { join } = require('node:path')
+const { executable, spawnWindow } = require('./window.cjs')
 const native = require('../dist/windows-flow')
 const { apply } = require('../dist')
-const executable = join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe')
 
 async function open(t, signal) {
-  const child = spawn(executable, ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
-    { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+  const child = spawnWindow()
   t.after(() => child.kill())
   const [message] = await once(child.stdout,'data',{signal})
   assert.equal(message.toString().trim(),'ready')

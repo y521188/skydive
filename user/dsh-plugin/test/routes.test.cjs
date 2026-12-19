@@ -1,10 +1,8 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
 const { once } = require('node:events')
-const { join } = require('node:path')
+const { executable, spawnWindow } = require('./window.cjs')
 const { apply } = require('../dist')
-const executable = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
 
 function tool(flow, current = ()=> 'workspace-write') {
   let selected
@@ -16,8 +14,7 @@ function tool(flow, current = ()=> 'workspace-write') {
 test('explicit cross-window routes, stale reads, replay and cancellation', async t => {
   const signal = AbortSignal.timeout(18000)
   async function open(...args) {
-    const child = spawn(executable, ['-NoProfile','-STA','-File',join(__dirname,'window.ps1'),...args],
-      { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+    const child = spawnWindow(...args)
     t.after(() => child.kill())
     assert.equal(await Promise.race([once(child.stdout,'data',{signal}).then(([v])=>v.toString().trim()),
       once(child,'exit',{signal}).then(()=>'exited')]), 'ready')

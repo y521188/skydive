@@ -1,14 +1,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
-const { join } = require('node:path')
 const { once } = require('node:events')
+const { spawnWindow } = require('./window.cjs')
 const { openWindow, windowsFlow } = require('../dist/windows-flow')
 
 test('native WPF set, click, wait, read and binding checks', async t => {
   const signal = AbortSignal.timeout(20000)
-  const window = spawn('powershell.exe', ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
-    { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+  const window = spawnWindow()
   t.after(() => window.kill())
   await once(window.stdout, 'data', {signal})
   const scope = {kind:'windows', pid:window.pid, title:'Skydive test ' + window.pid,
@@ -33,8 +31,7 @@ test('native WPF set, click, wait, read and binding checks', async t => {
 
 test('click rechecks the second edit even if it changes after ready', async t => {
   const signal = AbortSignal.timeout(20000)
-  const app = spawn('powershell.exe', ['-NoProfile','-STA','-File',join(__dirname,'window.ps1'),'-SecondField'],
-    { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+  const app = spawnWindow('-SecondField')
   t.after(() => app.kill())
   assert.equal((await once(app.stdout,'data',{signal}))[0].toString().trim(),'ready')
   const scope = {kind:'windows', pid:app.pid, title:'Skydive test ' + app.pid,

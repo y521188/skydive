@@ -1,0 +1,49 @@
+using System;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+// Keep the same controls and lifecycle as window.ps1 used by the DSH host tests.
+class TestWindow {
+    static void Add(StackPanel panel, FrameworkElement control, string id) {
+        AutomationProperties.SetAutomationId(control, id);
+        panel.Children.Add(control);
+    }
+
+    [STAThread]
+    static void Main(string[] args) {
+        int pid = Process.GetCurrentProcess().Id;
+        bool second = Array.IndexOf(args, "-SecondField") >= 0;
+        var panel = new StackPanel();
+        var window = new Window {
+            Title = args.Length > 0 && args[0] != "-SecondField" ? args[0] : "Skydive test " + pid,
+            Width = 340, Height = 180, ShowActivated = false, Content = panel
+        };
+        var topic = new TextBox();
+        var save = new Button { Content = "Save" };
+        var state = new TextBlock { Text = "pending" };
+        Add(panel, new PasswordBox(), "hiddenSecret");
+        Add(panel, topic, "topic");
+        Add(panel, save, "save");
+        Add(panel, state, "state");
+        if (second) Add(panel, new TextBox(), "extra");
+        save.Click += delegate { state.Text = "saved " + topic.Text; };
+
+        var nested = new TextBox { Text = "owned" };
+        AutomationProperties.SetAutomationId(nested, "nested");
+        var dialog = new Window {
+            Title = "Owned " + pid, Width = 120, Height = 80, ShowActivated = false, Content = nested
+        };
+        window.ContentRendered += delegate {
+            dialog.Owner = window;
+            dialog.Show();
+            Console.WriteLine("ready");
+        };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        timer.Tick += delegate { window.Close(); };
+        timer.Start();
+        window.ShowDialog();
+    }
+}
