@@ -197,6 +197,29 @@ dsh headless --patch $patch --permission-mode read-only '只调用一次 skydive
 
 在 flow 同级显式设置 `stopKey: true` 后，执行 skydive_flow 时可按 Ctrl + Alt + F9 取消本次调用。热键被占用时工具拒绝启动，结束后释放。不会记录按键内容。已派发的操作可能生效，热键不终止整个 DSH 对话，不影响其他工具。移除选项后仍可使用 DSH 停止。
 
+## Windows 中文指令直达
+
+在专用 DSH headless 补丁中，停用该次启动的 headless-runner 和 session-title-llm，插入 dist/direct.js 并配置单个 Windows flow。示例只允许发现与读取，替换其中的程序、标题和控件。不要叠加普通插件补丁。
+
+```json
+[
+  {"id":"headless-runner","disabled":true},
+  {"id":"session-title-llm","disabled":true},
+  {"insert":[{"id":"skydive-windows-local","name":"D:/example/dist/direct.js","config":{
+    "flow":{"kind":"windows","executable":"C:\\Apps\\Example.exe","title":"Example","read":["state"],"set":[],"click":[]}
+  }}]}
+]
+```
+
+例如将补丁保存到专用目录的 local.yml，运行 `dsh headless --patch ./local.yml --permission-mode read-only '读取 state'`。每次执行一条完整任务。无需模型规划，不识别的输入直接拒绝。任务参数、窗口名称、预期和读回可能出现在终端、历史或本地记录中，请勿使用敏感内容。
+
+- `查看控件` 需支持发现的窗口，单独使用。
+- `填写 E1 「A42」，点击 E2，读取 E3` 按次序执行。此示例假设已授权三项，E2 的结果需提前配置。使用中文逗号分隔。文字必须用「」包围且不含中文逗号。
+- `等待 E3 「完成」` 等待完全相等，`观察 E3 「处理中」` 等待变成不同的文字。
+- 选中、勾选、取消勾选、向上滚动、向下滚动、向左滚动、向右滚动、向上翻页、向下翻页、滚到顶部、滚到底部等动词后加空格和控件编号，需要有对应的 actions 许可。
+
+带写入授权的配置执行计划时还需显式使用 `--permission-mode workspace-write`。只接受这两种权限参数，不复用旧会话。返回经过核对的工具原文。提示 local_flow_unconfirmed 时先核实是否已执行，禁止重试。退出时去掉补丁即可恢复原模式。开发者可在源码插件目录执行 `node test/direct-host.cjs "$exe" . --bare` 做隔离宿主验证。
+
 ## 本地先搜
 
 生成专用补丁时用 `node ./profile.cjs --local-first` 代替 `node ./profile.cjs --resident`，其余启动命令相同。这个选项已包含常驻模式。原来的常驻补丁继续走模型。
