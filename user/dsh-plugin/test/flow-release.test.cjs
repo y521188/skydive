@@ -3,6 +3,31 @@ const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { runFlow } = require('../dist/flow')
 
+for (const plan of ['DISCOVER','["read","state"]','["set","topic","value"]']) {
+  test('cancel during hotkey cleanup suppresses late success but keeps adapter failures: '+plan,async t=>{
+    const flow={kind:'windows',executable:'C:\\Demo.exe',title:'test',read:['state'],set:['topic'],click:[]}
+    let tool
+    require('../dist').apply({get:()=>({current:()=> 'workspace-write'}),
+      tools:{register(value){if(value.name==='skydive_flow') tool=value}}},{flow,stopKey:true,reuse:false})
+    const cancel=new AbortController()
+    const release=t.mock.fn(async()=>{await Promise.resolve();cancel.abort()})
+    t.mock.method(require('../dist/stop-key'),'acquireStopKey',async()=>release)
+    const adapter=t.mock.method(require('../dist/windows-flow'),'windowsFlow',async()=>{
+      if (plan.startsWith('["set"')) throw Error('flow_rejected: 0 verified, write_unknown: do not retry [adapter]')
+      return {value:'late'}
+    })
+    const run=signal=>tool.execute({plan},{signal,agent:{session:{}}})
+    const failure=/write_unknown: do not retry/
+    const write=plan.startsWith('["set"')
+    await assert.rejects(run(cancel.signal),write ? failure : /flow_aborted: do not retry/)
+    assert.equal(adapter.mock.callCount(),1)
+    assert.equal(release.mock.callCount(),1)
+    if (write) return
+    assert.match(await run(new AbortController().signal),/late/)
+    assert.equal(release.mock.callCount(),2)
+  })
+}
+
 test('late spawn errors without stdio never dispatch, retry or escape to the host',async t=>{
   let attempts=0, dispatched=0
   t.mock.method(cp,'spawn',()=>{

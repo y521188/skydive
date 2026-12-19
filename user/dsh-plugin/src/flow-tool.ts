@@ -157,7 +157,9 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       } finally {
         try { await release?.() }
         finally { active=undefined; busy=false }
-        if (completed && (bound || region)) {
+        // Cancellation can arrive during hotkey cleanup on any path.
+        // Never mask a previous failure (especially an unconfirmed write).
+        if (completed) {
           try { signal.throwIfAborted(); bound?.check() }
           catch { throw Error('flow_aborted: do not retry') }
         }
