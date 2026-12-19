@@ -1,0 +1,65 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-skydive-launcher',
+  factory(require) {
+    const React = require('react')
+    const { createPortal } = require('react-dom')
+    const h = React.createElement
+    const slot = 'sidebar.footer.action'
+
+    function apply(ctx) {
+      function Launcher() {
+        const [anchor, setAnchor] = React.useState(null)
+        const [status, setStatus] = React.useState('ready')
+        const [over, hover] = React.useState(false)
+        React.useEffect(() => {
+          if (!createPortal) return
+          const selector = '[class*="settingsArea"] :is([class*="triggerRow"], .bt-settings-row)'
+          let row
+          function sync() {
+            if (row?.isConnected) return
+            row = document.querySelector(selector)
+            setAnchor(row)
+          }
+          const watcher = new MutationObserver(sync)
+          watcher.observe(document.body, { childList: true, subtree: true })
+          sync()
+          return () => watcher.disconnect()
+        }, [])
+
+        async function open(event) {
+          event.stopPropagation()
+          if (status === 'busy') return
+          setStatus('busy')
+          try {
+            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', true, AbortSignal.timeout(6000))
+            setStatus(result.ok ? 'ready' : 'failed')
+          } catch {
+            setStatus('failed')
+          }
+        }
+
+        const title = status === 'failed' ? '启动失败，点击重试' : '打开 Skydive'
+        const button = h('button', {
+          type: 'button', title, 'aria-label': title, onClick: open,
+          onPointerDown: event => event.stopPropagation(),
+          onMouseEnter: () => hover(true), onMouseLeave: () => hover(false),
+          style: {
+            display: 'grid', placeItems: 'center', width: 36, height: 36, flex: '0 0 36px',
+            border: 0, borderRadius: 12, padding: 0, cursor: 'pointer', color: 'inherit',
+            background: over ? 'color-mix(in srgb,currentColor 10%,transparent)' : 'transparent',
+            opacity: status === 'busy' ? .5 : 1, WebkitAppRegion: 'no-drag'
+          }
+        }, status === 'failed' ? '!' : h('svg', {
+          width: 23, height: 23, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true
+        }, h('circle', {cx:12,cy:12,r:10.5,fill:'currentColor',opacity:.12}),
+        h('path', {d:'M6 8l6 4 6-4M6 12l6 4 6-4',stroke:'currentColor',
+          strokeWidth:1.9,strokeLinecap:'round',strokeLinejoin:'round'})))
+        return anchor ? createPortal(button, anchor) : button
+      }
+      ctx.slots.inject(slot, () => ctx.slots.register({
+        name: slot, id: 'skydive-launcher', order: 10
+      }, Launcher))
+    }
+    return { inject: ['connection', 'slots'], apply }
+  }
+})
