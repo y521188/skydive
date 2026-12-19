@@ -8,6 +8,10 @@ using System.Web.Script.Serialization;
 using System.Windows.Automation;
 
 class Uia {
+    // Test observers can distinguish a confirmed mismatch from lost UIA access.
+    // Both remain terminal failures for the host.
+    sealed class InputChangedException : Exception {}
+
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
     static readonly Dictionary<string, AutomationElement> seen = new Dictionary<string, AutomationElement>();
     // A session is scoped to one task and window. Do not trust a past
@@ -177,7 +181,9 @@ class Uia {
             var root = Locate();
             if (Read(root, check) == expected) throw new InvalidOperationException();
             foreach (var input in inputs) {
-                if (Read(root, input.Key, true) != input.Value) throw new InvalidOperationException();
+                var current = Read(root, input.Key, true);
+                if (current == null) throw new InvalidOperationException();
+                if (current != input.Value) throw new InputChangedException();
             }
         }
         var el = Control(Locate(), key);
@@ -246,6 +252,7 @@ class Uia {
                 Console.WriteLine(json.Serialize(Run(json.Deserialize<string[]>(line))));
             }
             return 0;
-        } catch (Exception) { return 1; }
+        } catch (InputChangedException) { return 23; }
+        catch (Exception) { return 1; }
     }
 }
