@@ -101,4 +101,39 @@ void main() {
     await t.pumpAndSettle();
     expect(calls, ['card', 'bar', 'hide']);
   });
+
+  testWidgets('bound session requires confirmation and ignores late success', (
+    t,
+  ) async {
+    final messages = ['{"v":1,"id":0,"state":"plan","detail":"demo"}'];
+    final writes = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(host, (call) async {
+          if (call.method == 'poll') {
+            return messages.isEmpty ? '' : messages.removeAt(0);
+          }
+          if (call.method == 'send') writes.add(call.arguments as String);
+          return true;
+        });
+    await open(t, 7);
+    await t.pump(const Duration(milliseconds: 100));
+    await t.enterText(find.byType(TextField), '读取 state');
+    await t.pump();
+    t.view.physicalSize = const Size(400, 318);
+    await t.tap(find.byTooltip('预览指令'));
+    await t.pumpAndSettle();
+    expect(writes, isEmpty);
+    await t.tap(find.text('提交读取'));
+    await t.pump();
+    expect(writes.single, contains('"op":"run"'));
+    await t.tap(find.text('停止'));
+    await t.pump();
+    expect(writes.last, contains('"op":"stop"'));
+    messages.add('{"v":1,"id":1,"state":"verified","detail":"late"}');
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump();
+    expect(find.textContaining('结果未知'), findsOneWidget);
+    expect(find.text('late'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
 }
