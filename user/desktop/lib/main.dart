@@ -130,10 +130,10 @@ class _PanelState extends State<Panel> {
   Widget bar() => Stack(
     children: [
       Positioned.fill(
-        top: 10,
-        right: 10,
+        top: 8,
+        right: 8,
         child: Container(
-          padding: const EdgeInsets.only(left: 21, right: 5),
+          padding: const EdgeInsets.only(left: 16, right: 4),
           decoration: BoxDecoration(
             color: const Color(0xfff2f2f2),
             border: Border.all(color: const Color(0xffc7c7c7)),
@@ -142,17 +142,28 @@ class _PanelState extends State<Panel> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: draft,
-                  focusNode: focus,
-                  autofocus: true,
-                  style: const TextStyle(fontSize: 19, color: ink),
-                  onSubmitted: (s) {
-                    if (s.trim().isNotEmpty) show(View.send);
-                  },
-                  decoration: InputDecoration.collapsed(
-                    hintText: asked ? '按 Win + H 开始听写' : '控制电脑',
-                    hintStyle: const TextStyle(color: muted),
+                child: ValueListenableBuilder(
+                  valueListenable: draft,
+                  builder: (_, value, field) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: value.text.isEmpty ? focus.requestFocus : null,
+                    child: IgnorePointer(
+                      ignoring: value.text.isEmpty,
+                      child: field,
+                    ),
+                  ),
+                  child: TextField(
+                    controller: draft,
+                    focusNode: focus,
+                    autofocus: true,
+                    style: const TextStyle(fontSize: 16, color: ink),
+                    onSubmitted: (s) {
+                      if (s.trim().isNotEmpty) show(View.send);
+                    },
+                    decoration: InputDecoration.collapsed(
+                      hintText: asked ? '按 Win + H 开始听写' : '控制电脑',
+                      hintStyle: const TextStyle(color: muted),
+                    ),
                   ),
                 ),
               ),
@@ -168,7 +179,7 @@ class _PanelState extends State<Panel> {
                           ? Icons.mic_none_rounded
                           : Icons.arrow_upward_rounded,
                       color: muted,
-                      size: 26,
+                      size: 22,
                     ),
                   );
                 },
@@ -184,12 +195,12 @@ class _PanelState extends State<Panel> {
           color: paper,
           shape: const CircleBorder(side: BorderSide(color: Color(0xffdddddd))),
           child: SizedBox.square(
-            dimension: 30,
+            dimension: 24,
             child: IconButton(
               padding: EdgeInsets.zero,
               tooltip: '收起到托盘',
               onPressed: dismiss,
-              icon: const Icon(Icons.close_rounded, size: 21),
+              icon: const Icon(Icons.close_rounded, size: 17),
             ),
           ),
         ),

@@ -55,8 +55,12 @@ bool FlutterWindow::OnCreate() {
       expanded_ = name == "card";
       Layout(hwnd, expanded_, false);
     } else if (name == "drag") {
-      ReleaseCapture();
-      PostMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+      POINT cursor{};
+      if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) && GetCursorPos(&cursor)) {
+        ReleaseCapture();
+        PostMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION,
+                    MAKELPARAM(cursor.x, cursor.y));
+      }
     } else if (name == "hide") {
       auto tray_check_ = Tray(hwnd);
       ShowWindow(hwnd, hotkey_ || Shell_NotifyIcon(NIM_MODIFY, &tray_check_)

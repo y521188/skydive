@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skydive/main.dart';
 
@@ -15,7 +17,9 @@ void main() {
   });
   Future<void> open(WidgetTester t, int flags) async {
     t.view.devicePixelRatio = 1;
-    t.view.physicalSize = Size(400, flags.isOdd ? 68 : 318);
+    t.view.physicalSize = flags.isOdd
+        ? const Size(320, 54)
+        : const Size(400, 318);
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(MaterialApp(home: Panel(flags: flags)));
@@ -48,6 +52,38 @@ void main() {
     await t.pumpAndSettle();
     expect(calls, ['card', 'finish', 'bar']);
   });
+  testWidgets('drag empty input, keep selection and buttons independent', (
+    t,
+  ) async {
+    await open(t, 3);
+    const middle = Offset(130, 31);
+    await t.dragFrom(middle, const Offset(70, 0));
+    await t.pumpAndSettle();
+    expect(calls, ['drag']);
+    await t.tapAt(middle);
+    await t.pump();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+      isTrue,
+    );
+    await t.enterText(find.byType(TextField), '文字测试');
+    await t.pump();
+    await t.dragFrom(
+      const Offset(24, 31),
+      const Offset(45, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await t.pumpAndSettle();
+    expect(calls, ['drag']);
+    await t.dragFrom(
+      const Offset(8, 31),
+      const Offset(0, 50),
+      kind: PointerDeviceKind.mouse,
+    );
+    await t.pumpAndSettle();
+    expect(calls, ['drag', 'drag']);
+  });
+
   testWidgets('saved setup starts compact, submit previews without dispatch', (
     t,
   ) async {

@@ -16,17 +16,18 @@ void Layout(HWND hwnd, bool expanded, bool center) {
   auto px = [dpi = FlutterDesktopGetDpiForMonitor(monitor)](int n) {
     return MulDiv(n, static_cast<int>(dpi), 96);
   };
-  const int width = px(400), height = px(expanded ? 318 : 68);
-  int x = center ? (area.left + area.right - width) / 2 : old.left;
+  const int width = px(expanded ? 400 : 320), height = px(expanded ? 318 : 54);
+  int x = center ? (area.left + area.right - width) / 2
+                 : (old.left + old.right - width) / 2;
   int y = center ? (area.top + area.bottom - height) / 2
                  : (old.top + old.bottom - height) / 2;
   x = std::clamp<int>(x, area.left, std::max<int>(area.left, area.right - width));
   y = std::clamp<int>(y, area.top, std::max<int>(area.top, area.bottom - height));
   SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
-  HRGN shape = CreateRoundRectRgn(0, expanded ? 0 : px(10),
-      expanded ? width + 1 : px(390) + 1, height + 1, px(56), px(56));
+  HRGN shape = CreateRoundRectRgn(0, expanded ? 0 : px(8),
+      expanded ? width + 1 : px(312) + 1, height + 1, px(expanded ? 56 : 46), px(expanded ? 56 : 46));
   if (!expanded) {
-    HRGN close = CreateEllipticRgn(px(370), 0, width + 1, px(30) + 1);
+    HRGN close = CreateEllipticRgn(px(296), 0, width + 1, px(24) + 1);
     CombineRgn(shape, shape, close, RGN_OR);
     DeleteObject(close);
   }
