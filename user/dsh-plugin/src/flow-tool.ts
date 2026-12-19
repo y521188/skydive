@@ -126,7 +126,11 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       try {
         if (stopKey) release = await acquireStopKey(stop, signal)
         signal.throwIfAborted()
-        if (region && scope.kind==='windows') return JSON.stringify(await recognize(scope,signal))
+        if (region && scope.kind==='windows') {
+          const result=JSON.stringify(await recognize(scope,signal))
+          completed=true
+          return result
+        }
         if (discover && scope.kind === 'windows') {
           const report = JSON.stringify(await windowsFlow(scope, null, signal, undefined, standby))
           completed = true
@@ -153,8 +157,8 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       } finally {
         try { await release?.() }
         finally { active=undefined; busy=false }
-        if (completed && bound) {
-          try { signal.throwIfAborted(); bound.check() }
+        if (completed && (bound || region)) {
+          try { signal.throwIfAborted(); bound?.check() }
           catch { throw Error('flow_aborted: do not retry') }
         }
         if (completed && standby) setImmediate(() => {
@@ -191,7 +195,7 @@ function requester(ctx: FlowHost, call: Call, syntax: string) {
 export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream: boolean|WindowsGoal = false, stopKey = false,
                              prewarmWindows = false) {
   const lifetime = new AbortController()
-  const standby = prewarmWindows && ctx.effect && config !== 'demo' &&
+  const standby = prewarmWindows && ctx.effect && config !== 'demo' && !('region' in config) &&
     (config.kind === 'windows' || config.kind === 'group') ? new WindowStandby() : undefined
   const tool = flowTool(ctx, config, lifetime.signal, host, { stream, stopKey, standby })
   ctx.effect?.(() => async () => {
