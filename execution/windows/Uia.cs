@@ -111,21 +111,30 @@ partial class Uia {
     static void Discover() {
         if (refs != null) { DescribeSelection(); return; }
         var walker = TreeWalker.ControlViewWalker;
+        // Fetch only screening flags with the current node. Never prefetch
+        // names, values or identifiers for an excluded node or its children.
+        var request = new CacheRequest { TreeScope = TreeScope.Element };
+        request.Add(AutomationElement.ProcessIdProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        request.Add(AutomationElement.IsPasswordProperty);
+        request.Add(AutomationElement.IsOffscreenProperty);
         var queue = new Queue<AutomationElement>();
         queue.Enqueue(window);
         var controls = new List<object>();
         int remaining = 128;
         while (queue.Count > 0 && remaining > 0) {
             var parent = queue.Dequeue();
-            for (var el = walker.GetFirstChild(parent); el != null && remaining > 0; el = walker.GetNextSibling(el)) {
+            for (var el = walker.GetFirstChild(parent, request); el != null;
+                 el = remaining > 0 ? walker.GetNextSibling(el, request) : null) {
                 remaining--;
-                var info = el.Current;
+                var info = el.Cached;
                 if (info.ProcessId != pid || info.ControlType == ControlType.Window ||
                     info.ControlType == ControlType.TitleBar || info.IsPassword || info.IsOffscreen) continue;
                 queue.Enqueue(el);
-                var id = info.AutomationId;
-                var name = info.Name;
-                if (String.IsNullOrEmpty(id) || id.Length > 48 || name.Length > 160) continue;
+                var id = el.Current.AutomationId;
+                if (String.IsNullOrEmpty(id) || id.Length > 48) continue;
+                var name = el.Current.Name;
+                if (name.Length > 160) continue;
                 controls.Add(new { id, name, type = info.ControlType.ProgrammaticName });
             }
         }
