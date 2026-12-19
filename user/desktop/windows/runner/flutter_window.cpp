@@ -45,8 +45,18 @@ bool FlutterWindow::OnCreate() {
       expanded_ = RegGetValueW(HKEY_CURRENT_USER, kKey, L"SetupV1",
           RRF_RT_REG_DWORD, nullptr, &done, &bytes) != ERROR_SUCCESS || !done;
       Layout(hwnd, expanded_, true);
-      result->Success(Value((expanded_ ? 0 : 1) | (hotkey_ ? 2 : 0)));
+      result->Success(Value((expanded_ ? 0 : 1) | (hotkey_ ? 2 : 0) | (pipe_.Start() ? 4 : 0)));
       return;
+    } else if (name == "poll") {
+      std::string line;
+      if (pipe_.Poll(line)) result->Success(Value(line));
+      else result->Success();
+      return;
+    } else if (name == "send") {
+      const auto* text = std::get_if<std::string>(call.arguments());
+      ok = text && pipe_.Send(*text);
+    } else if (name == "disconnect") {
+      pipe_.Close();
     } else if (name == "finish") {
       DWORD done = 1;
       ok = RegSetKeyValueW(HKEY_CURRENT_USER, kKey, L"SetupV1", REG_DWORD,
@@ -90,6 +100,7 @@ void FlutterWindow::OnDestroy() {
     auto tray = Tray(panel_handle_);
     Shell_NotifyIcon(NIM_DELETE, &tray);
     if (hotkey_) UnregisterHotKey(panel_handle_, 1);
+    pipe_.Close();
     channel_.reset();
     flutter_controller_ = nullptr;
   }
