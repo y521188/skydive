@@ -61,8 +61,6 @@ bool FlutterWindow::OnCreate() {
         PostMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION,
                     MAKELPARAM(cursor.x, cursor.y));
       }
-    } else if (name == "voice") {
-      ok = Dictate(hwnd);
     } else if (name == "hide") {
       auto tray_check_ = Tray(hwnd);
       ShowWindow(hwnd, hotkey_ || Shell_NotifyIcon(NIM_MODIFY, &tray_check_)

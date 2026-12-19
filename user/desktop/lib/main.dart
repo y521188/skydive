@@ -84,19 +84,12 @@ class _PanelState extends State<Panel> {
     if (mounted && page == View.speech) show(View.bar);
   }
 
-  Future<void> dictate() async {
-    final origin = page;
-    if (origin == View.speech) sample.clear();
+  void dictate() {
     focus.requestFocus();
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || origin != page || !focus.hasFocus) return;
-    final sent = await host.invokeMethod<bool>('voice');
-    if (mounted && origin == page) {
-      setState(() {
-        asked = true;
-        hint = sent == true ? '若未出现听写面板，请在输入框按 Win + H' : '请在输入框按 Win + H 开启听写';
-      });
-    }
+    setState(() {
+      asked = true;
+      hint = '请按 Win + H 开启 Windows 听写';
+    });
   }
 
   Future<void> copy() async {
@@ -167,9 +160,9 @@ class _PanelState extends State<Panel> {
                     onSubmitted: (s) {
                       if (s.trim().isNotEmpty) show(View.send);
                     },
-                    decoration: const InputDecoration.collapsed(
-                      hintText: '控制电脑',
-                      hintStyle: TextStyle(color: muted),
+                    decoration: InputDecoration.collapsed(
+                      hintText: asked ? '按 Win + H 开始听写' : '控制电脑',
+                      hintStyle: const TextStyle(color: muted),
                     ),
                   ),
                 ),
@@ -316,7 +309,7 @@ class _PanelState extends State<Panel> {
           Icons.mic_none_rounded,
           '02 / 02',
           '试试语音输入',
-          '点击麦克风，说“你好”，核对下方文字。Windows 听写可能使用微软在线服务。',
+          '点麦克风，按 Win + H，说“你好”，核对下方文字。Windows 听写可能使用微软在线服务。',
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -334,7 +327,7 @@ class _PanelState extends State<Panel> {
                     borderSide: BorderSide.none,
                   ),
                   suffixIcon: IconButton(
-                    tooltip: '启动听写',
+                    tooltip: '听写提示',
                     onPressed: dictate,
                     icon: const Icon(Icons.mic_none_rounded),
                   ),
