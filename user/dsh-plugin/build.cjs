@@ -40,6 +40,7 @@ execFileSync(join(framework, 'csc.exe'), [
     '/r:' + join(framework, 'WPF', name + '.dll')),
   join(__dirname, '../../execution/windows/Uia.cs'),
   join(__dirname, '../../execution/windows/Selection.cs'),
+  join(__dirname, '../../execution/windows/Actions.cs'),
 ], { stdio: 'inherit', windowsHide: true })
 
 // Test fixture only. Keep it outside the published dist directory.

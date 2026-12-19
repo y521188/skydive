@@ -208,6 +208,8 @@ partial class Uia {
         var key = args[1];
         var check = args[2];
         var expected = args[3];
+        if (op == "select" || op == "toggle" || op == "scroll" || op == "navigate")
+            return ControlAction(op,key,expected);
         if (op == "click" || op == "set") {
             Control(Locate(), key);
             Console.WriteLine("ready");

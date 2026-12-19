@@ -47,7 +47,8 @@ export function routes(config: Group, validate: (scope: WindowsFlow) => unknown,
   const click: WindowsFlow['click'] = []
   for (const [alias, scope] of entries) {
     validate(scope)
-    if (!/^[A-Za-z]{1,12}$/.test(alias) || scope.kind !== 'windows' || !(scope.executable || scope.selection) ||
+    if (!/^[A-Za-z]{1,12}$/.test(alias) || scope.kind !== 'windows' || scope.actions !== undefined ||
+        !(scope.executable || scope.selection) ||
         titles.has(scope.title.toUpperCase())) throw Error('invalid_window')
     titles.add(scope.title.toUpperCase())
     const qualify = (key: string) => {
@@ -134,6 +135,7 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
           }
         })
       }
+      if (op !== 'read' && op !== 'click' && op !== 'wait' && op !== 'watch') throw Error('invalid_route')
       const command: Command = op === 'read' || op === 'click' ? [op,local(key)] : [op,local(key),arg!]
       const value = await dest.send(command)
       if (op !== 'click') observed.set(key,value)
