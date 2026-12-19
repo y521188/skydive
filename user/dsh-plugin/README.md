@@ -12,6 +12,8 @@ npm test
 npm pack --ignore-scripts
 ```
 
+`npm test` 同时运行最多 4 个测试文件，减少多组 Edge、WPF 和 UI 自动化进程同时启动时的资源争用。用 `npm run test:stress` 按 Node 默认并发复跑同一组用例。两者共用断言和时限，请分别记录结果。常规回归通过不能证明高负载下也能通过。
+
 可在本目录用临时补丁试用，要求 DSH CLI 已配置可用模型。命令会发起一次真实请求。将下列最后一行的提示词单独复制到已加载插件的 DSH 也可以。
 
 ```powershell

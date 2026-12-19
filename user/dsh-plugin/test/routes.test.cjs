@@ -25,7 +25,7 @@ test('explicit cross-window routes, stale reads, replay and cancellation', async
   }
   const window = async () => ({kind:'windows', executable, title:'Skydive test ' + (await open()).pid,
     read:['state','topic'],set:['topic'],click:[{key:'save',check:'state',equals:'saved '}]})
-  const a = await window(), b = await window()
+  const [a,b] = await Promise.all([window(),window()])
   const config = {kind:'group',windows:{a,b},transfers:[['a_state','b_topic','pending']]}
   assert.throws(()=>tool({...config,windows:{a,b:a}}))
   assert.throws(()=>tool({...config,transfers:[['a_state','a_topic','pending']]}))
@@ -34,10 +34,15 @@ test('explicit cross-window routes, stale reads, replay and cancellation', async
   const run = (...lines) => selected.execute({plan:lines.join('\n')},call)
   const read = '["read","a_state"]', copy = '["set","b_topic","a_state"]'
   await assert.rejects(selected.execute({plan:read},{signal}), /native_write_denied/)
-  assert.match(await run('DISCOVER a'), /topic/)
-  await assert.rejects(run(copy))
-  await assert.rejects(run(read,'["set","b_topic","literal"]'))
-  await assert.rejects(run('["read","b_state"]','["set","a_topic","b_state"]'))
+  // Only independent preflight checks overlap. Each has its own busy guard.
+  const invalid = (plan, reason) => assert.rejects(tool(config).execute({plan},call), reason)
+  const [discovery] = await Promise.all([
+    run('DISCOVER a'),
+    invalid(copy, /flow_rejected: 0 verified, no_pending_write.*validation/),
+    invalid(read+'\n["set","b_topic","literal"]', /flow_rejected: 1 verified, no_pending_write.*validation/),
+    invalid('["read","b_state"]\n["set","a_topic","b_state"]', /flow_rejected: 1 verified, no_pending_write.*validation/),
+  ])
+  assert.match(discovery, /topic/)
   let checks = 0
   const revoked = tool(config, () => ++checks === 1 ? 'workspace-write' : 'read-only')
   await assert.rejects(revoked.execute({plan:[read,copy].join('\n')},call), /1 verified/)
