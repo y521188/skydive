@@ -5,6 +5,7 @@ class TaskLink extends ChangeNotifier {
   Timer? _deadline;
   bool _polling = false;
   int _id = 0;
+  bool stopRequested = false;
   String mode = 'offline', session = '', state = 'idle', detail = '';
   bool get busy => const {'sending', 'running', 'stopping'}.contains(state);
   bool get connected => mode == 'goal' || mode == 'plan';
@@ -73,6 +74,7 @@ class TaskLink extends ChangeNotifier {
 
   void stop() {
     if (!busy || state == 'stopping') return;
+    stopRequested = true;
     state = 'stopping';
     _deadline?.cancel();
     _deadline = Timer(const Duration(seconds: 4), _lost);
@@ -82,6 +84,7 @@ class TaskLink extends ChangeNotifier {
 
   void reset() {
     if (busy) return;
+    stopRequested = false;
     state = 'idle';
     detail = '';
   }
@@ -110,12 +113,19 @@ extension _TaskCard on _PanelState {
             : task.connected
             ? '确认提交给 DSH'
             : '手动交给 DSH',
-        hint.isNotEmpty
-            ? hint
-            : task.connected
+        task.connected
             ? '会话 …${task.session}。$prompt'
             : '未连接已授权的执行工具。可以复制指令，手动粘贴到 DSH。',
-        SingleChildScrollView(child: SelectableText(draft.text)),
+        SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hint.isNotEmpty)
+                Text(hint, style: const TextStyle(color: Colors.red)),
+              SelectableText(draft.text),
+            ],
+          ),
+        ),
         line([
           link('继续编辑', () => show(View.bar)),
           if (task.connected && !copied) link('复制', copy),
@@ -141,7 +151,7 @@ extension _TaskCard on _PanelState {
       'denied' => '会话不可用',
       'changed' => '目标状态已变化',
       'unverified' => '规划已结束，目标待核对',
-      _ => '结果未知，请先核对',
+      _ => task.stopRequested ? '已请求停止，结果未知' : '结果未知，请先核对',
     };
     final denied = task.state == 'invalid' || task.state == 'denied';
     final message = task.busy

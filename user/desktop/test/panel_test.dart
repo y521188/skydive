@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show SystemChannels, PlatformException;
 import 'package:flutter/material.dart';
 
 import 'dart:ui' show PointerDeviceKind;
@@ -134,6 +135,37 @@ void main() {
     await t.pump();
     expect(find.textContaining('结果未知'), findsOneWidget);
     expect(find.text('late'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('clipboard error preserves target and charge warning', (t) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'busy');
+      }
+      return null;
+    });
+    var next = '{"v":1,"id":0,"state":"goal","detail":"sessionA"}';
+    messenger.setMockMethodCallHandler(host, (call) async {
+      if (call.method != 'poll') return true;
+      final value = next;
+      next = '';
+      return value;
+    });
+    await open(t, 7);
+    await t.pump(const Duration(milliseconds: 100));
+    await t.enterText(find.byType(TextField), '测试');
+    await t.pump();
+    t.view.physicalSize = const Size(400, 318);
+    await t.tap(find.byTooltip('预览指令'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('复制'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('剪贴板暂不可用'), findsOneWidget);
+    expect(find.textContaining('sessionA'), findsOneWidget);
+    expect(find.textContaining('费用'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }
