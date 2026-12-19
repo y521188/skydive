@@ -2,6 +2,20 @@ import type { ChildProcessByStdio } from 'node:child_process'
 import type { Interface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 
+// On resource exhaustion Node may return before setting up stdio, then emit
+// an asynchronous error. Handle that notification only on the failed child.
+export function requirePipes(child: ChildProcessByStdio<Writable, Readable, null>, reason:string) {
+  if (child.pid && child.stdin && child.stdout) return
+  child.on('error',()=>{})
+  child.stdin?.on('error',()=>{})
+  child.stdout?.on('error',()=>{})
+  child.stdin?.end()
+  if (child.pid) {
+    try { child.kill() } catch { /* EOF also releases a cooperative child. */ }
+  }
+  throw Error(reason)
+}
+
 export function shutdownProcess(child: ChildProcessByStdio<Writable, Readable, null>,
                                 lines: Interface, signal: AbortSignal) {
   let closed = false

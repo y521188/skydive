@@ -3,6 +3,27 @@ const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { runFlow } = require('../dist/flow')
 
+test('late spawn errors without stdio never dispatch, retry or escape to the host',async t=>{
+  let attempts=0, dispatched=0
+  t.mock.method(cp,'spawn',()=>{
+    attempts++
+    const child=new cp.ChildProcess()
+    process.nextTick(()=>{
+      child.emit('error',Object.assign(Error('no pipes'),{code:'EMFILE'}))
+      child.emit('close',-1,null)
+    })
+    return child
+  })
+  const stop=new AbortController(), signal=stop.signal
+  const action=()=>{dispatched++}
+  await assert.rejects(runFlow(['["click","save"]\n'],action,signal),/0 verified, no_pending_write/)
+  await assert.rejects(require('../dist/engine').execute({observe:action},signal),/engine_disconnected/)
+  await assert.rejects(require('../dist/stop-key').acquireStopKey(stop,signal),/stop_key_unavailable/)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(attempts,3)
+  assert.equal(dispatched,0)
+})
+
 for (const cancel of [false,true]) test('flow scheduler exits via EOF, cancel=' + cancel, {timeout:8000}, async t=>{
   const spawn = cp.spawn
   const controller = new AbortController()
