@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 
 export type PanelRequest = {v:1; op:'run'|'stop'; id:number; text?:string}
 type Event = {v:1; id:number; state:string; detail:string}
-type Agent = {status:string; session:{id:string};model?:{current():unknown}}
+type Agent = {status:string; session:{id:string};model?:{current():{provider?:string;model?:string}|undefined}}
 type Tool = {parameters?:{required?:string[]};description?:string}
 type Call = {agent:Agent; signal:AbortSignal;calls:{id:string;type:'tool-call';name:string;arguments:string}[]}
 type Batch = {results:{callId:string;result:{isError:boolean;value:unknown}}[]}
@@ -16,7 +16,9 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
   const agent = host.agents.get(session)
   const tool = agent && host.tools.get('skydive_flow',agent)
   const field = tool?.parameters?.required?.[0]
-  const mode = field==='goal' ? 'goal' : field==='plan' ? 'plan' : 'offline'
+  const chosen = agent?.model?.current()
+  const mode = field==='goal' ? (chosen?.provider && chosen.model ? 'goal' : 'needsModel') :
+    field==='plan' ? 'plan' : 'offline'
   const model = JSON.stringify(agent?.model?.current())
   let last=0, activeId=0, closed=false
   let active:AbortController|undefined
@@ -40,7 +42,7 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
     last=id
     if (active) return send(id,'denied')
     activeId=id
-    if (!agent || !valid() || agent.status!=='idle' || mode==='offline' ||
+    if (!agent || !valid() || agent.status!=='idle' || (mode!=='goal' && mode!=='plan') ||
         typeof text!=='string' || !text.trim() || text.length>8192) return send(id,'denied')
     const args = argumentsFor(mode,text)
     if (!args) return send(id,'invalid')
@@ -98,20 +100,37 @@ function argumentsFor(mode:string,text:string) {
 function receipt(raw:string,args:{plan?:string;goal?:string}) {
   const data=JSON.parse(raw)
   const unknown={state:'unknown',detail:''}
-  if (args.plan==='OCR' || args.plan==='DISCOVER') {
-    return {state:'observed',detail:JSON.stringify(data).slice(0,1800)}
+  if (args.plan==='OCR') {
+    if (typeof data?.untrustedText!=='string' || !data.untrustedText.trim()) return unknown
+    return {state:'observed',detail:excerpt(data.untrustedText)}
+  }
+  if (args.plan==='DISCOVER') {
+    if (!Array.isArray(data?.controls)) return unknown
+    return {state:'observed',detail:excerpt(JSON.stringify(data))}
   }
   if (!Array.isArray(data?.steps)) return unknown
   const commands=args.plan?.split('\n').map(s=>JSON.parse(s))
   if (commands && commands.length!==data.steps.length) return unknown
   const values:string[]=[]
+  const reads=new Map<string,string>()
   for (const [i,step] of data.steps.entries()) {
     if (typeof step?.value!=='string' || typeof step.key!=='string') return unknown
     const cmd=commands?.[i]
     if (cmd && (step.op!==cmd[0] || step.key!==cmd[1] ||
        (step.op==='wait' && step.value!==cmd[2]) || (step.op==='watch' && step.value===cmd[2]))) return unknown
+    // Only collapse unchanged planner reads. Preserve every write and explicit query.
+    if (!commands && step.op==='read') {
+      if (reads.get(step.key)===step.value) continue
+      reads.set(step.key,step.value)
+    }
+    if (step.op!=='read') reads.delete(step.key)
     values.push(step.key+' · '+step.value)
   }
   const state=commands?'verified':data.planner?.status==='observation_changed'?'changed':'unverified'
-  return {state,detail:values.join('\n').slice(-1800)}
+  return {state,detail:excerpt(values.join('\n'))}
+}
+
+function excerpt(text:string) {
+  const chars=Array.from(text)
+  return chars.length<=1800 ? text : '…（前文已省略）\n'+chars.slice(-1780).join('')
 }
