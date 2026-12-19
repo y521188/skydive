@@ -73,8 +73,8 @@ class Uia {
         Console.WriteLine(json.Serialize(new { controls, truncated = remaining == 0 }));
     }
 
-    static AutomationElement Control(string id) {
-        var matches = Locate().FindAll(TreeScope.Descendants,
+    static AutomationElement Control(AutomationElement root, string id) {
+        var matches = root.FindAll(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.AutomationIdProperty, id));
         AutomationElement old;
         bool known = seen.TryGetValue(id, out old);
@@ -94,8 +94,8 @@ class Uia {
         return el.Current.IsOffscreen ? null : el;
     }
 
-    static string Read(string id, bool requireEdit = false) {
-        var el = Control(id);
+    static string Read(AutomationElement root, string id, bool requireEdit = false) {
+        var el = Control(root, id);
         if (el == null) return null;
         object value;
         bool hasValue = el.TryGetCurrentPattern(ValuePattern.Pattern, out value);
@@ -118,12 +118,15 @@ class Uia {
 
     static void Write(string op, string key, string check, string expected) {
         if (op == "click") {
-            if (Read(check) == expected) throw new InvalidOperationException();
+            // Share only the root of this read-only pass. Resolve each control
+            // afresh, then recheck the unique window before locating the button.
+            var root = Locate();
+            if (Read(root, check) == expected) throw new InvalidOperationException();
             foreach (var input in inputs) {
-                if (Read(input.Key, true) != input.Value) throw new InvalidOperationException();
+                if (Read(root, input.Key, true) != input.Value) throw new InvalidOperationException();
             }
         }
-        var el = Control(key);
+        var el = Control(Locate(), key);
         if (el == null || !el.Current.IsEnabled) throw new InvalidOperationException();
         if (op == "click" && el.Current.ControlType == ControlType.Button) {
             ((InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
@@ -138,14 +141,14 @@ class Uia {
         var check = args[2];
         var expected = args[3];
         if (op == "click" || op == "set") {
-            Control(key);
+            Control(Locate(), key);
             Console.WriteLine("ready");
             if (Console.ReadLine() != "commit") throw new InvalidOperationException();
             Write(op, key, check, expected);
         }
         var timer = Stopwatch.StartNew();
         do {
-            var result = Read(check, op == "set");
+            var result = Read(Locate(), check, op == "set");
             bool matches = op == "watch" ? result != expected : op == "read" || result == expected;
             if (result != null && matches) {
                 if (op == "set") inputs[key] = expected;

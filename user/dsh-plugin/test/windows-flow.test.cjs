@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { join } = require('node:path')
 const { once } = require('node:events')
-const { windowsFlow } = require('../dist/windows-flow')
+const { openWindow, windowsFlow } = require('../dist/windows-flow')
 
 test('native WPF set, click, wait, read and binding checks', async t => {
   const signal = AbortSignal.timeout(20000)
@@ -29,4 +29,26 @@ test('native WPF set, click, wait, read and binding checks', async t => {
     const [last] = await windowsFlow(scope, ['["read","topic"]\n'], signal)
     assert.equal(last.value, '中文')
   }
+})
+
+test('click rechecks the second edit even if it changes after ready', async t => {
+  const signal = AbortSignal.timeout(20000)
+  const app = spawn('powershell.exe', ['-NoProfile','-STA','-File',join(__dirname,'window.ps1'),'-SecondField'],
+    { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+  t.after(() => app.kill())
+  assert.equal((await once(app.stdout,'data',{signal}))[0].toString().trim(),'ready')
+  const scope = {kind:'windows', pid:app.pid, title:'Skydive test ' + app.pid,
+    set:['topic','extra'], read:['state','extra'], click:[{key:'save',check:'state',equals:'saved A42'}]}
+  const session = openWindow(scope,signal)
+  t.after(() => session.close())
+  assert.equal(await session.send(['set','topic','A42']),'A42')
+  assert.equal(await session.send(['set','extra','before']),'before')
+  let changed = false
+  await assert.rejects(session.send(['click','save'], async () => {
+    const [edit] = await windowsFlow(scope, ['["set","extra","after"]\n'], signal)
+    changed = edit.value === 'after'
+  }), /uia_unavailable/)
+  assert.equal(changed,true)
+  const result = await windowsFlow(scope, ['["read","extra"]\n["read","state"]\n'], signal)
+  assert.deepEqual(result.map(r => r.value), ['after','pending'])
 })
