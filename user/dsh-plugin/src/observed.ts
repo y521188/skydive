@@ -64,7 +64,7 @@ async function* single(stream:AsyncIterable<Delta>, meter:Meter, signal:AbortSig
   if (!sent || text.trim()) throw Error('incomplete_step')
 }
 
-export function observedPlan(goal:string, keys:string[], request:Request, signal:AbortSignal) {
+export function observedPlan(goal:string, keys:string[], request:Request, signal:AbortSignal, check=()=>{}) {
   const latest = new Map<string,string>()
   const completed: string[][] = []
   const rounds: Meter[] = []
@@ -74,7 +74,10 @@ export function observedPlan(goal:string, keys:string[], request:Request, signal
     else if (keys.includes(key)) latest.set(key,value)
   }
   async function* refresh() {
-    for (const key of keys) yield JSON.stringify(['read',key])+'\n'
+    for (const key of keys) {
+      check()
+      yield JSON.stringify(['read',key])+'\n'
+    }
   }
   async function* commands() {
     for (let round=1;round<=4;round++) {
@@ -91,6 +94,7 @@ export function observedPlan(goal:string, keys:string[], request:Request, signal
       let done=false
       try {
         for await (const item of single(request(message,active),meter,active)) {
+          check()
           if (item.length===1 && item[0]==='done') { done=true; continue }
           if (round===4) throw Error('plan_limit')
           const [op,key]=item
@@ -104,9 +108,11 @@ export function observedPlan(goal:string, keys:string[], request:Request, signal
               continue
             }
           }
+          check()
           yield JSON.stringify(item)+'\n'
         }
       } finally { controller.abort() }
+      check()
       if (done) return
     }
     throw Error('plan_limit')

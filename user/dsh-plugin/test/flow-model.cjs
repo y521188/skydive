@@ -60,7 +60,7 @@ exports.apply = ctx => {
           assert.equal(values[1],values[2])
         } else assert.deepEqual(values,
           charmap ? ['A42','A42'] : native ? ['A42','saved A42','saved A42'] : ['A42','saved','record-A42'])
-        const text = calculator ? 'verified-calculator' : 'verified-A42'
+        const text = planner ? 'verified-observed' : calculator ? 'verified-calculator' : 'verified-A42'
         yield { type:'block-start', index:0, blockType:'text' }
         yield { type:'text-delta', index:0, text }
         yield { type:'block-end', index:0, block:{ type:'text', text } }

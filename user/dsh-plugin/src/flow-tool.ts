@@ -92,9 +92,11 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       signal.throwIfAborted()
       const discover = keys ? false : scope.kind === 'group' ? scope.discovery(text) :
         scope.kind === 'windows' && (scope.executable || scope.selection) && text === 'DISCOVER'
+      const bound = keys ? requester(ctx,call,nextStep+syntax) : undefined
       const checkWrite = () => {
         const mode = call.agent && ctx.get?.('permissionPresets')?.current(call.agent.session)
         if (!['workspace-write','danger-full-access'].includes(mode)) throw Error('native_write_denied')
+        bound?.check()
       }
       if (!discover && scope.kind !== 'edge' && (set.length || click.length || actions?.length)) checkWrite()
       busy = true
@@ -108,14 +110,15 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
           completed = true
           return report
         }
-        const streamFor = stream ? requester(ctx,call,(keys?nextStep:'')+syntax) : undefined
-        const planning = keys && streamFor ? observedPlan(text,keys,streamFor,signal) : undefined
+        const streamFor = stream===true ? requester(ctx,call,syntax) : undefined
+        const planning = keys && bound ? observedPlan(text,keys,bound,signal,bound.check) : undefined
         const chunks = planning ?? (streamFor ? planLines(streamFor(text,signal),signal) :
           (async function* () { yield text + '\n' })())
         const steps = scope.kind === 'edge' ? await edgeFlow(scope, chunks, signal, host)
           : scope.kind === 'group' ? await scope.run(planning?'':text, chunks, signal, checkWrite)
           : await windowsFlow(scope, chunks, signal, checkWrite, standby)
         signal.throwIfAborted()
+        bound?.check()
         const result = JSON.stringify({steps,planner:planning?.report()})
         completed = true
         return result
@@ -128,6 +131,10 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       } finally {
         await release?.()
         busy = false
+        if (completed && bound) {
+          try { signal.throwIfAborted(); bound.check() }
+          catch { throw Error('flow_aborted: do not retry') }
+        }
         if (completed && standby) setImmediate(() => {
           if (!busy && !signal.aborted) standby.prepare()
         })
@@ -140,18 +147,23 @@ function requester(ctx: FlowHost, call: Call, syntax: string) {
   const selection = call.agent?.model?.current()
   if (!selection?.provider || !selection.model) throw Error('missing_model')
   const { provider, model, reasoningEffort } = selection
-  const sessionId=call.agent?.session.id
-  return (text:string,signal:AbortSignal) => {
-    signal.throwIfAborted()
+  const session=call.agent?.session
+  const sessionId=session?.id
+  const check=()=>{
     const current=call.agent?.model?.current()
     if (current?.provider!==provider || current.model!==model || current.reasoningEffort!==reasoningEffort ||
-        call.agent?.session.id!==sessionId) throw Error('model_changed')
+        call.agent?.session.id!==sessionId || (!sessionId && session!==call.agent?.session)) throw Error('model_changed')
+  }
+  const request=(text:string,signal:AbortSignal) => {
+    signal.throwIfAborted()
+    check()
     return ctx.get?.('llm').stream({
       provider, model, reasoningEffort, signal, sessionId,
       system:instructions + syntax, maxTokens:2048,
       messages:[{role:'user', content:[{type:'text',text}]}],
     })
   }
+  return Object.assign(request,{check})
 }
 
 export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream: boolean|WindowsGoal = false, stopKey = false,

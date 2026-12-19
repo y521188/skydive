@@ -73,6 +73,36 @@ test('one task streams an action before finish and observes the application betw
   }
 })
 
+test('selection changes before a command, at commit or during finish revoke the plan',async t=>{
+  const app=spawnWindow()
+  t.after(()=>app.kill())
+  assert.equal((await once(app.stdout,'data',{signal:signal()}))[0].toString().trim(),'ready')
+  const flow={...scope,pid:app.pid,title:'Skydive test '+app.pid}
+  for (const when of ['model','session','commit','finish']) {
+    const selection={provider:'offline',model:'initial'}
+    const agent={session:{id:'one'},model:{current:()=>selection}}
+    let calls=0, checks=0, tool
+    const stream=async function*(){
+      calls++
+      if (when==='model') selection.model='changed'
+      if (when==='session') agent.session.id='two'
+      yield* reply(when==='finish'||calls>1?done:set,()=>{
+        if (when==='finish') selection.provider='changed'
+      })
+    }
+    apply({get:key=>key==='llm'?{stream}:{current(){
+      if (++checks===2 && when==='commit') selection.reasoningEffort='high'
+      return 'workspace-write'
+    }},tools:{register(t){if(t.name==='skydive_flow') tool=t}}},
+    {flow,windowsGoal:{observe:['state']},reuse:false})
+    const result=await tool.execute({goal:'Save'},{agent,signal:signal()}).catch(e=>e)
+    const [field]=await windowsFlow({...flow,read:['topic']},['["read","topic"]\n'],signal())
+    assert.equal(field.value,'',when)
+    assert.match(result.message,/do not retry/)
+    assert.equal(calls,1)
+  }
+})
+
 test('drift switches to read-only replanning, never adopts a replacement field',async()=>{
   for (const second of [done,click]) {
     const calls=[], dispatched=[]

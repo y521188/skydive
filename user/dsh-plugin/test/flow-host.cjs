@@ -27,7 +27,8 @@ function run(flow, permission) {
     timeout:45000, encoding:'utf8',
   })
   assert.equal(result.status, 0, result.stderr)
-  const marker = process.argv.includes('--calculator') ? 'verified-calculator' : 'verified-A42'
+  const marker = process.argv.includes('--observed') ? 'verified-observed' :
+    process.argv.includes('--calculator') ? 'verified-calculator' : 'verified-A42'
   assert.ok(result.stdout.includes(marker))
   console.log('PASS: offline DSH flow ' + marker + (process.argv.includes('--observed')?' with observed planner':''))
 }
