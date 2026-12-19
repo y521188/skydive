@@ -7,3 +7,5 @@
 
 ## 验证
 flutter analyze 和 flutter test 验证逻辑。手动在两分钟内检查快捷键回显、听写“你好”、跳过、收起和再次唤起；退出即停止检查。快捷键冲突时从托盘进入。应用不会检查 DSH 服务或自动操作目标程序。
+
+在 Visual Studio 开发终端用 cl /std:c++17 /EHsc test/pipe.cpp advapi32.lib 编译并运行 pipe.exe，验证单实例本机管道的连接进程、消息拆分和断开。独立启动没有命名管道。

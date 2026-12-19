@@ -9,6 +9,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "win32_window.h"
+#include "panel_pipe.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -25,6 +26,7 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  PanelPipe pipe_;
   HWND panel_handle_ = nullptr;
   bool hotkey_ = false;
   bool expanded_ = true;
