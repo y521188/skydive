@@ -190,11 +190,15 @@ partial class Uia {
         return text;
     }
 
-    static AutomationElement WriteTarget(string op, string key) {
+    static object WritePattern(string op, string key) {
         var el = Active(key);
-        var expected = op == "click" ? ControlType.Button : ControlType.Edit;
-        if (el.Current.ControlType != expected) throw new InvalidOperationException();
-        return el;
+        if (op == "click" && el.Current.ControlType == ControlType.Button)
+            return (InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern);
+        if (op == "set" && el.Current.ControlType == ControlType.Edit) {
+            var value = (ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern);
+            if (!value.Current.IsReadOnly) return value;
+        }
+        throw new InvalidOperationException();
     }
 
     static void Write(string op, string key, string check, string expected) {
@@ -210,11 +214,11 @@ partial class Uia {
                 if (current != input.Value) throw new InputChangedException();
             }
         }
-        var el = WriteTarget(op, key);
+        var pattern = WritePattern(op, key);
         if (op == "click") {
-            ((InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            ((InvokePattern)pattern).Invoke();
         } else if (op == "set") {
-            ((ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern)).SetValue(expected);
+            ((ValuePattern)pattern).SetValue(expected);
         } else throw new InvalidOperationException();
     }
 
@@ -228,7 +232,7 @@ partial class Uia {
         if (op == "click" || op == "set") {
             // Do not request a remote source check for an unusable destination.
             // Write resolves and checks the target again after commit.
-            WriteTarget(op, key);
+            WritePattern(op, key);
             Console.WriteLine("ready");
             if (Console.ReadLine() != "commit") throw new InvalidOperationException();
             Write(op, key, check, expected);
