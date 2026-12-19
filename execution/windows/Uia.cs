@@ -7,7 +7,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
 
-class Uia {
+partial class Uia {
     // Test observers can distinguish a confirmed mismatch from lost UIA access.
     // Both remain terminal failures for the host.
     sealed class InputChangedException : Exception {}
@@ -96,6 +96,7 @@ class Uia {
     static AutomationElement LocateNative() {
         IntPtr hwnd = UniqueCaption();
         int owner = Owner(hwnd);
+        VerifySelection(hwnd, owner);
         if ((window != null && owner != pid) || !Matches(owner)) throw new InvalidOperationException();
         var el = AutomationElement.FromHandle(hwnd);
         var info = el.Current;
@@ -108,6 +109,7 @@ class Uia {
     }
 
     static void Discover() {
+        if (refs != null) { DescribeSelection(); return; }
         var walker = TreeWalker.ControlViewWalker;
         var queue = new Queue<AutomationElement>();
         queue.Enqueue(window);
@@ -132,8 +134,9 @@ class Uia {
     }
 
     static AutomationElement Control(AutomationElement root, string id) {
+        var reference = refs == null ? null : refs[id];
         var matches = root.FindAll(TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            new PropertyCondition(AutomationElement.AutomationIdProperty, reference == null ? id : reference[0]));
         AutomationElement old;
         bool known = seen.TryGetValue(id, out old);
         if (matches.Count == 0 && !known) return null;
@@ -141,13 +144,16 @@ class Uia {
         var el = matches[0];
         var parent = TreeWalker.RawViewWalker.GetParent(el);
         while (parent != null && !Automation.Compare(parent, window)) {
-            if (parent.Current.ControlType == ControlType.Window || parent.Current.ProcessId != pid)
+            if (parent.Current.ControlType == ControlType.Window || parent.Current.ProcessId != pid ||
+                (reference != null && (parent.Current.IsPassword || parent.Current.ControlType == ControlType.TitleBar)))
                 throw new InvalidOperationException();
             parent = TreeWalker.RawViewWalker.GetParent(parent);
         }
         if (parent == null) throw new InvalidOperationException();
         if (known && !Automation.Compare(el, old)) throw new InvalidOperationException();
         if (el.Current.ProcessId != pid || el.Current.IsPassword) throw new InvalidOperationException();
+        if (reference != null && (el.Current.ControlType.ProgrammaticName != reference[1] ||
+            (reference[2] != null && el.Current.Name != reference[2]))) throw new InvalidOperationException();
         seen[id] = el;
         return el.Current.IsOffscreen ? null : el;
     }
@@ -222,9 +228,11 @@ class Uia {
     static int Main(string[] args) {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         try {
+            if (args.Length > 0 && args[0] == "--choices") return Choices(args);
             // Prime the parser with constant data only. No desktop access until binding.
             if (args.Length == 1 && args[0] == "--prewarm") json.Deserialize<string[]>("[]");
             var binding = json.Deserialize<string[]>(Console.ReadLine());
+            if (binding.Length == 8 && binding[0] == "selected") binding = SelectBinding(binding);
             if (binding.Length >= 4 && binding[0] == "win32") {
                 if (!(binding.Length == 4 && binding[1] == "pid") &&
                     !(binding.Length == 5 && binding[1] == "exe" &&

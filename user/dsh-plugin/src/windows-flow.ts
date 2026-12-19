@@ -5,9 +5,12 @@ import { createInterface } from 'node:readline'
 import { runFlow, type Command } from './flow'
 import { shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
+import { selectedBinding, type Selection } from './selection'
 
-export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean } &
-  ({pid: number; executable?: never} | {executable: string; pid?: never})
+export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean } & (
+  {pid: number; executable?: never; selection?: never} |
+  {executable: string; pid?: never; selection?: never} |
+  {selection: Selection; pid?: never; executable?: never})
 
 export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string> | null, signal: AbortSignal,
                                   checkWrite?: () => void, standby?: WindowStandby) {
@@ -95,7 +98,7 @@ export class WindowStandby {
 
 export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = false,
                            checkWrite?: () => void, standby?: WindowStandby) {
-  if (discover && !scope.executable) throw Error('discovery_disabled')
+  if (discover && !scope.executable && !scope.selection) throw Error('discovery_disabled')
   signal.throwIfAborted()
   const child = standby?.take() ?? launch([])
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
@@ -111,7 +114,8 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
     [String(scope.pid), scope.title]
   // An older helper must reject the opt-in binding instead of silently
   // interpreting it as an ordinary PID or executable binding.
-  const request = scope.nativeTitle === true ?
+  const request = scope.selection ? selectedBinding(scope.selection,scope.title,discover?'discover':'run') :
+    scope.nativeTitle === true ?
     ['win32', scope.executable ? 'exe' : 'pid', ...binding] : binding
   child.stdin.write(JSON.stringify(request) + '\n')
   return {
