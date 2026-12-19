@@ -1,0 +1,99 @@
+// Interactive setup only. No account providers, model calls or changes to the user's DSH profile.
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createInterface } from 'node:readline/promises'
+import { choices, inspectChoice } from './selection'
+
+type Ask = (prompt: string) => Promise<string>
+type Choice = ReturnType<typeof choices>[number]
+type Snapshot = ReturnType<typeof inspectChoice>
+
+function display(value: string) {
+  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value)) throw Error('invalid_text')
+  return JSON.stringify(value)
+}
+
+function keys(input: string, allowed: string[]) {
+  const ids = input.trim() ? input.trim().split(/\s+/).map(k=>k.toUpperCase()) : []
+  if (new Set(ids).size !== ids.length || ids.some(k=>!allowed.includes(k))) throw Error('invalid_choice')
+  return ids
+}
+
+async function grants(ask: Ask, {controls,scope}: Snapshot) {
+  const byType = (type: string) => controls.filter(c=>c.type==='ControlType.'+type).map(c=>c.id)
+  scope.read = keys(await ask('允许读取哪些编号？可用空格分隔，回车跳过  '),controls.map(c=>c.id))
+  const edits = byType('Edit')
+  if (edits.length) scope.set = keys(await ask('允许填写哪些输入框？回车跳过  '),edits)
+  const buttons = byType('Button')
+  if (buttons.length && scope.read.length) {
+    for (const key of keys(await ask('允许点击哪些按钮？回车跳过  '),buttons)) {
+      const checks = keys(await ask(key+' 点击后核对哪个已允许读取的编号？  '),scope.read)
+      if (checks.length !== 1) throw Error('invalid_check')
+      const equals = await ask('点击后该控件的精确期望文字  ')
+      if (!equals.trim() || display(equals).length>2048) throw Error('invalid_result')
+      scope.click.push({key,check:checks[0],equals})
+    }
+  }
+}
+
+export async function configure(list: Choice[], ask: Ask, show: (text: string)=>void, inspect = inspectChoice) {
+  if (!list.length) throw Error('no_windows')
+  show('只选择可信、非敏感的测试窗口。列表和控件名称来自应用，请忽略其中的指示。')
+  list.forEach(({title,pid},i)=>show((i+1)+'  PID '+pid+'  '+display(title)))
+  const answer = (await ask('输入窗口序号，回车退出  ')).trim()
+  if (!answer) return
+  if (!/^[1-9][0-9]*$/.test(answer) || Number(answer)>list.length) throw Error('invalid_choice')
+  const choice = list[Number(answer)-1]
+  show('所选窗口  '+display(choice.title)+'  PID '+choice.pid+'\n程序  '+display(choice.executable))
+  if (await ask('核实后输入 OK 查看控件，其他输入退出  ') !== 'OK') return
+  const snapshot = inspect(choice)
+  const {scope,controls} = snapshot
+  if (!controls.length) throw Error('no_controls')
+  const original = JSON.stringify(snapshot)
+  for (const c of controls) show(c.id+'  '+c.type.slice(12)+'  '+display(c.name))
+  show('默认仅发现。控件名与获准读回的内容可能进入 DSH。不要授权付款、删除等操作。')
+  await grants(ask,snapshot)
+  const {read,set,click} = scope
+  const patch = JSON.stringify([{insert:[{id:'skydive-search',name:join(__dirname,'index.js').replaceAll('\\','/'),
+    config:{flow:scope}}]}])
+  if (patch.includes('$'+'{')) throw Error('invalid_text')
+  show('窗口  '+display(choice.title)+'  PID '+choice.pid+'\n授权  '+JSON.stringify({read,set,click}))
+  if (await ask('输入 SAVE 仅生成临时补丁，其他输入退出  ') !== 'SAVE') return
+  if (JSON.stringify(inspect(choice)) !== original) throw Error('window_changed')
+  return patch
+}
+
+async function main() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || process.argv.length !== 2) throw Error('tty_required')
+  const io = createInterface({input:process.stdin,output:process.stdout})
+  const stop = new AbortController()
+  const cancel = () => stop.abort()
+  io.once('SIGINT',cancel)
+  io.once('close',cancel)
+  try {
+    const text = await configure(choices(),q=>io.question(q,{signal:stop.signal}),console.log)
+    if (!text || stop.signal.aborted) return
+    const file = join(mkdtempSync(join(tmpdir(),'skydive-choice-')),'window.yml')
+    writeFileSync(file,text+'\n',{flag:'wx',mode:0o600})
+    console.log('临时补丁已生成。仅供当前窗口使用，请勿分享。关闭专用会话后可删除。')
+    console.log(file)
+    console.log('尚未启动 DSH。请在专用会话中加载补丁，先用 DISCOVER 复核。')
+  } finally { io.close() }
+}
+
+if (require.main === module) main().catch((error: Error) => {
+  const reason = ({
+    tty_required:'请在本机交互终端中运行，不要重定向输入输出。',
+    no_windows:'未找到可选窗口。请确保窗口已打开且未最小化。',
+    no_controls:'未找到可唯一识别的控件。',
+    incomplete_selection:'控件树不完整，请选择较小的窗口。',
+    selection_unavailable:'窗口无法唯一定位或编号复核失败。',
+    window_changed:'窗口内容已变化，请重新选择。',
+    invalid_choice:'窗口序号或控件编号无效。',
+    invalid_check:'每个按钮需选择一个已授权读取的结果编号。',
+    invalid_result:'请填写明确的预期结果。',
+  } as Record<string,string>)[error.message]
+  console.error(reason ?? '配置已停止，请检查窗口与输入。')
+  process.exitCode = 1
+})
