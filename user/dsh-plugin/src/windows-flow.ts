@@ -9,8 +9,9 @@ import { permits, type Scope } from './edge-flow'
 export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean } &
   ({pid: number; executable?: never} | {executable: string; pid?: never})
 
-export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string> | null, signal: AbortSignal, checkWrite?: () => void) {
-  const session = openWindow(scope, signal, !chunks, checkWrite)
+export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string> | null, signal: AbortSignal,
+                                  checkWrite?: () => void, standby?: WindowStandby) {
+  const session = openWindow(scope, signal, !chunks, checkWrite, standby)
   try {
     if (!chunks) return JSON.parse(await session.receive())
     return await runFlow(chunks, command => session.send(command), signal)
@@ -19,12 +20,84 @@ export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<stri
   }
 }
 
-export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = false, checkWrite?: () => void) {
-  if (discover && !scope.executable) throw Error('discovery_disabled')
-  signal.throwIfAborted()
-  const child = spawn(join(__dirname, 'skydive-uia.exe'), [], {
+type Helper = ChildProcessByStdio<Writable, Readable, null>
+function launch(args: string[]): Helper {
+  const child = spawn(join(__dirname, 'skydive-uia.exe'), args, {
     stdio: ['pipe','pipe','ignore'], windowsHide: true, env: { SystemRoot: process.env.SystemRoot },
   })
+  // On EMFILE/ENFILE Node may queue an error before creating either pipe.
+  // Report failure here and handle the deferred notification on this child only.
+  if (!child.pid || !child.stdin || !child.stdout) {
+    child.on('error', () => {})
+    child.stdin?.on('error', () => {})
+    child.stdin?.end()
+    if (child.pid) child.kill()
+    throw Error('uia_unavailable')
+  }
+  return child
+}
+
+// One unbound helper per registration. A task takes ownership permanently.
+export class WindowStandby {
+  private idle?: { child: Helper; until: number; timer: NodeJS.Timeout; closed: Promise<void> }
+  private disposed = false
+
+  prepare() {
+    if (this.disposed || this.idle) return
+    const until = performance.now() + 15000
+    let child: Helper
+    try { child = launch(['--prewarm']) } catch { return }
+    const retire = () => {
+      if (this.idle?.child === child) void this.discard()
+    }
+    const closed = new Promise<void>(resolve => child.once('close', () => {
+      retire()
+      resolve()
+    }))
+    child.on('error', retire)
+    child.stdin.on('error', retire)
+    const timer = setTimeout(retire, Math.max(0, until - performance.now())).unref()
+    this.idle = { child, until, timer, closed }
+  }
+
+  private discard() {
+    const idle = this.idle
+    if (!idle) return
+    this.idle = undefined
+    clearTimeout(idle.timer)
+    const { child } = idle
+    child.stdin.end()
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      try { child.kill() } catch { /* EOF also releases an unbound helper. */ }
+    }
+    return idle.closed
+  }
+
+  take() {
+    const idle = this.idle
+    if (!idle) return
+    const { child } = idle
+    if (performance.now() >= idle.until || !child.pid || child.killed || !child.stdin.writable ||
+        child.exitCode !== null || child.signalCode !== null) {
+      void this.discard()
+      return
+    }
+    this.idle = undefined
+    clearTimeout(idle.timer)
+    return child
+  }
+
+  async dispose() {
+    this.disposed = true
+    await this.discard()
+  }
+}
+
+export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = false,
+                           checkWrite?: () => void, standby?: WindowStandby) {
+  if (discover && !scope.executable) throw Error('discovery_disabled')
+  signal.throwIfAborted()
+  const child = standby?.take() ?? launch([])
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   const events = lines[Symbol.asyncIterator]()
   const state = shutdownProcess(child,lines,signal)

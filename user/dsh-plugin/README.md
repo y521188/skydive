@@ -137,6 +137,16 @@ dsh headless --patch $patch --permission-mode read-only -
 
 在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
 
+### 可选 Windows 一次性预热
+
+在专用插件配置中给 `flow` 增加同级选项 `"prewarmWindows":true`。仅适用于 Windows 单窗或 group 且宿主支持卸载回调的场景。默认关闭。以下示例只授权读取合成窗口的 state。
+
+```json
+{"prewarmWindows":true,"flow":{"kind":"windows","title":"Example","executable":"C:\\Apps\\Example.exe","read":["state"],"set":[],"click":[]}}
+```
+
+加载时和任务成功后可预启动一个辅助进程，只初始化运行时及解析器，空闲超过 15 秒不再领取。预热期间不读取窗口。一个进程仅供一次窗口会话使用，目标确定后失败不会重放。提前启动会占用内存和 CPU，立即执行或间隔过长时收益有限。该选项独立于 Edge 预热和下方的标题定位。删除选项并重启专用会话即可恢复按需启动。
+
 ### 可选原生标题定位
 
 当无关窗口卡顿拖慢桌面搜索时，可在可信标准桌面窗口的配置中增加 `"nativeTitle":true`。适用于单窗或 group 下的单个窗口，默认关闭。用稳定的系统标题和程序路径或 PID 绑定。例如只读配置如下。

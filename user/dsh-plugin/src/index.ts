@@ -52,9 +52,11 @@ export function searchTool(target?: SearchTarget, host?: EdgeHost) {
 }
 
 type SearchConfig = { site?: SearchTarget; reuse?: boolean; prewarm?: boolean }
-export function apply(ctx: Host & FlowHost, config: SearchConfig & { flow?: Target; streamPlan?: boolean; stopKey?: boolean } = {}) {
+type FlowConfig = { flow?: Target; streamPlan?: boolean; stopKey?: boolean; prewarmWindows?: boolean }
+export function apply(ctx: Host & FlowHost, config: SearchConfig & FlowConfig = {}) {
   const host = registerSearch(ctx, config)
-  if (config.flow !== undefined) registerFlow(ctx, config.flow, host, config.streamPlan === true, config.stopKey === true)
+  if (config.flow !== undefined) registerFlow(ctx, config.flow, host, config.streamPlan === true,
+    config.stopKey === true, config.prewarmWindows === true)
 }
 
 export function registerSearch(ctx: Host, config: SearchConfig = {}) {

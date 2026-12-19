@@ -219,9 +219,11 @@ class Uia {
         throw new TimeoutException();
     }
 
-    static int Main() {
+    static int Main(string[] args) {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         try {
+            // Prime the parser with constant data only. No desktop access until binding.
+            if (args.Length == 1 && args[0] == "--prewarm") json.Deserialize<string[]>("[]");
             var binding = json.Deserialize<string[]>(Console.ReadLine());
             if (binding.Length >= 4 && binding[0] == "win32") {
                 if (!(binding.Length == 4 && binding[1] == "pid") &&

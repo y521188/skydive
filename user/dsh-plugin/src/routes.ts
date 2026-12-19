@@ -1,4 +1,4 @@
-import { openWindow, windowsFlow, type WindowsFlow } from './windows-flow'
+import { openWindow, windowsFlow, type WindowsFlow, type WindowStandby } from './windows-flow'
 import { runFlow, type Command } from './flow'
 
 export type Group = {
@@ -24,7 +24,7 @@ function transferRules(config: Group, read: string[], set: string[]) {
   return rules
 }
 
-export function routes(config: Group, validate: (scope: WindowsFlow) => unknown) {
+export function routes(config: Group, validate: (scope: WindowsFlow) => unknown, standby?: WindowStandby) {
   const entries = Object.entries(structuredClone(config.windows))
   if (entries.length < 2 || entries.length > 8) throw Error('invalid_group')
   const titles = new Set<string>()
@@ -54,8 +54,8 @@ export function routes(config: Group, validate: (scope: WindowsFlow) => unknown)
       JSON.stringify(transfers.map(([from,to]) => [from,to])) +
       '. The observed value must exactly match the host rule. Read again to refresh before writing.',
     async run(text: string, chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
-      if (discovery(text)) return windowsFlow(windows.get(text.slice(9))!, null, signal)
-      return execute(windows, transfers, chunks, signal, checkWrite)
+      if (discovery(text)) return windowsFlow(windows.get(text.slice(9))!, null, signal, undefined, standby)
+      return execute(windows, transfers, chunks, signal, checkWrite, standby)
     },
   }
 }
@@ -64,7 +64,8 @@ const aliasOf = (key: string) => key.split('_')[0]
 const local = (key: string) => key.slice(key.indexOf('_') + 1)
 
 async function execute(windows: Map<string, WindowsFlow>, transfers: Group['transfers'],
-                       chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
+                       chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void,
+                       standby?: WindowStandby) {
   const sessions = new Map<string, ReturnType<typeof openWindow>>()
   const observed = new Map<string, string>()
   const validate = ([op,key,arg]: Command) => {
@@ -79,7 +80,7 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
     const alias = aliasOf(key)
     const scope = windows.get(alias)
     if (!key.includes('_') || !scope) throw Error('invalid_route')
-    if (!sessions.has(alias)) sessions.set(alias, openWindow(scope, signal, false, checkWrite))
+    if (!sessions.has(alias)) sessions.set(alias, openWindow(scope, signal, false, checkWrite, standby))
     return sessions.get(alias)!
   }
   try {

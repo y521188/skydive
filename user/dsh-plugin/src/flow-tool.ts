@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { EdgeHost } from './edge'
 import { edgeFlow, type EdgeFlow } from './edge-flow'
-import { windowsFlow, type WindowsFlow } from './windows-flow'
+import { windowsFlow, WindowStandby, type WindowsFlow } from './windows-flow'
 import { instructions, planLines } from './planner'
 import { acquireStopKey } from './stop-key'
 
@@ -40,8 +40,10 @@ function target(config: Exclude<Target, Group>): EdgeFlow | WindowsFlow {
   throw Error('invalid_target')
 }
 
-function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: EdgeHost, stream = false, stopKey = false) {
-  const scope = config !== 'demo' && config.kind === 'group' ? routes(config, target) : target(config)
+type FlowOptions = { stream: boolean; stopKey: boolean; standby?: WindowStandby }
+function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: EdgeHost | undefined,
+                  { stream, stopKey, standby }: FlowOptions) {
+  const scope = config !== 'demo' && config.kind === 'group' ? routes(config, target, standby) : target(config)
   const { read, set, click } = scope
   if (stream && scope.kind !== 'edge') throw Error('stream_requires_isolated_page')
   const syntax = 'Use ["set","id","value"], ["click","id"], ["wait","id","expected"], ["read","id"]. ' +
@@ -72,18 +74,25 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
       }
       if (!discover && scope.kind !== 'edge' && (set.length || click.length)) checkWrite()
       busy = true
+      let completed = false
       let release: (() => Promise<void>) | undefined
       try {
         if (stopKey) release = await acquireStopKey(stop, signal)
         signal.throwIfAborted()
-        if (discover && scope.kind === 'windows') return JSON.stringify(await windowsFlow(scope, null, signal))
+        if (discover && scope.kind === 'windows') {
+          const report = JSON.stringify(await windowsFlow(scope, null, signal, undefined, standby))
+          completed = true
+          return report
+        }
         const chunks = stream ? generate(ctx, call, syntax, text, signal) :
           (async function* () { yield text + '\n' })()
         const steps = scope.kind === 'edge' ? await edgeFlow(scope, chunks, signal, host)
           : scope.kind === 'group' ? await scope.run(text, chunks, signal, checkWrite)
-          : await windowsFlow(scope, chunks, signal, checkWrite)
+          : await windowsFlow(scope, chunks, signal, checkWrite, standby)
         signal.throwIfAborted()
-        return JSON.stringify({steps})
+        const result = JSON.stringify({steps})
+        completed = true
+        return result
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
         if (message === 'stop_key_unavailable') throw Error('stop_key_unavailable: do not retry')
@@ -93,6 +102,9 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host?: E
       } finally {
         await release?.()
         busy = false
+        if (completed && standby) setImmediate(() => {
+          if (!busy && !signal.aborted) standby.prepare()
+        })
       }
     },
   }
@@ -110,8 +122,16 @@ async function* generate(ctx: FlowHost, call: Call, syntax: string, text: string
   yield* planLines(stream, signal)
 }
 
-export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream = false, stopKey = false) {
+export function registerFlow(ctx: FlowHost, config: Target, host?: EdgeHost, stream = false, stopKey = false,
+                             prewarmWindows = false) {
   const lifetime = new AbortController()
-  ctx.effect?.(() => async () => lifetime.abort())
-  ctx.tools.register(flowTool(ctx, config, lifetime.signal, host, stream, stopKey))
+  const standby = prewarmWindows && ctx.effect && config !== 'demo' &&
+    (config.kind === 'windows' || config.kind === 'group') ? new WindowStandby() : undefined
+  const tool = flowTool(ctx, config, lifetime.signal, host, { stream, stopKey, standby })
+  ctx.effect?.(() => async () => {
+    lifetime.abort()
+    await standby?.dispose()
+  })
+  ctx.tools.register(tool)
+  standby?.prepare()
 }
