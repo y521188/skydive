@@ -1,0 +1,68 @@
+import 'package:flutter/material.dart';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:skydive/main.dart';
+
+void main() {
+  final calls = <String>[];
+  setUp(() {
+    calls.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(host, (call) async {
+          calls.add(call.method);
+          return true;
+        });
+  });
+  Future<void> open(WidgetTester t, int flags) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = Size(400, flags.isOdd ? 68 : 318);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(home: Panel(flags: flags)));
+  }
+
+  testWidgets('first launch waits for explicit speech and clears sample', (
+    t,
+  ) async {
+    await open(t, 2);
+    await t.tap(find.text('跳过此项'));
+    await t.pumpAndSettle();
+    expect(calls, isNot(contains('voice')));
+    await t.tap(find.byTooltip('听写提示'));
+    await t.pumpAndSettle();
+    expect(calls, isNot(contains('voice')));
+    expect(find.text('请按 Win + H 开启 Windows 听写'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '你好。');
+    await t.pump();
+    await t.tap(find.text('确认并完成'));
+    await t.pumpAndSettle();
+    expect(calls, containsAllInOrder(['finish', 'bar']));
+    expect(find.text('你好。'), findsNothing);
+  });
+  testWidgets('unavailable shortcut and skipped voice', (t) async {
+    await open(t, 0);
+    expect(find.textContaining('注册失败'), findsOneWidget);
+    await t.tap(find.text('跳过此项'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('跳过语音'));
+    await t.pumpAndSettle();
+    expect(calls, ['card', 'finish', 'bar']);
+  });
+  testWidgets('saved setup starts compact, submit previews without dispatch', (
+    t,
+  ) async {
+    await open(t, 3);
+    await t.enterText(find.byType(TextField), '测试');
+    await t.pump();
+    t.view.physicalSize = const Size(400, 318);
+    await t.tap(find.byTooltip('预览指令'));
+    await t.pumpAndSettle();
+    expect(find.text('复制指令'), findsOneWidget);
+    await t.tap(find.text('继续编辑'));
+    await t.pumpAndSettle();
+    expect(find.text('测试'), findsOneWidget);
+    await t.tap(find.byTooltip('收起到托盘'));
+    await t.pumpAndSettle();
+    expect(calls, ['card', 'bar', 'hide']);
+  });
+}

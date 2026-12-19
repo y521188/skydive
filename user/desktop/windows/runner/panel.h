@@ -1,0 +1,53 @@
+#include <shellapi.h>
+#include <flutter_windows.h>
+
+namespace {
+using Value = flutter::EncodableValue;
+constexpr UINT kTray = WM_APP + 21;
+constexpr wchar_t kKey[] = L"Software\\Skydive\\Desktop";
+
+void Layout(HWND hwnd, bool expanded, bool center) {
+  const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{sizeof(info)};
+  GetMonitorInfo(monitor, &info);
+  const RECT area = info.rcWork;
+  RECT old{};
+  GetWindowRect(hwnd, &old);
+  auto px = [dpi = FlutterDesktopGetDpiForMonitor(monitor)](int n) {
+    return MulDiv(n, static_cast<int>(dpi), 96);
+  };
+  const int width = px(400), height = px(expanded ? 318 : 68);
+  int x = center ? (area.left + area.right - width) / 2 : old.left;
+  int y = center ? (area.top + area.bottom - height) / 2
+                 : (old.top + old.bottom - height) / 2;
+  x = std::clamp<int>(x, area.left, std::max<int>(area.left, area.right - width));
+  y = std::clamp<int>(y, area.top, std::max<int>(area.top, area.bottom - height));
+  SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+  HRGN shape = CreateRoundRectRgn(0, expanded ? 0 : px(10),
+      expanded ? width + 1 : px(390) + 1, height + 1, px(56), px(56));
+  if (!expanded) {
+    HRGN close = CreateEllipticRgn(px(370), 0, width + 1, px(30) + 1);
+    CombineRgn(shape, shape, close, RGN_OR);
+    DeleteObject(close);
+  }
+  if (!SetWindowRgn(hwnd, shape, TRUE)) DeleteObject(shape);
+}
+
+NOTIFYICONDATA Tray(HWND hwnd) {
+  NOTIFYICONDATA icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = hwnd;
+  icon.uID = 1;
+  icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+  icon.uCallbackMessage = kTray;
+  icon.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(101));
+  wcscpy_s(icon.szTip, L"Skydive");
+  return icon;
+}
+
+void Reveal(HWND hwnd) {
+  ShowWindow(hwnd, SW_RESTORE);
+  SetForegroundWindow(hwnd);
+}
+
+}  // namespace
