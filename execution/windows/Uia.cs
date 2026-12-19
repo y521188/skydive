@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -16,6 +17,8 @@ class Uia {
     static int pid;
     static string title;
     static string executable;
+    static bool nativeTitle;
+    static IntPtr boundHandle;
 
     static bool Matches(int processId) {
         if (executable == null) return processId == pid;
@@ -25,6 +28,7 @@ class Uia {
     }
 
     static AutomationElement Locate() {
+        if (nativeTitle) return LocateNative();
         var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
             new PropertyCondition(AutomationElement.NameProperty, title));
         AutomationElement selected = null;
@@ -47,6 +51,56 @@ class Uia {
             (window != null && (selected.Current.ProcessId != pid || !Automation.Compare(window, selected))))
             throw new InvalidOperationException();
         return selected;
+    }
+
+    delegate bool Visit(IntPtr hwnd, IntPtr context);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(Visit visit, IntPtr context);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
+    [DllImport("kernel32.dll")]
+    static extern void SetLastError(uint error);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int owner);
+
+    static IntPtr UniqueCaption() {
+        IntPtr match = IntPtr.Zero;
+        // One extra UTF-16 unit plus the terminator distinguishes longer captions
+        // with the same prefix. Never send titles to the host or log them.
+        var buffer = new StringBuilder(title.Length + 2);
+        bool complete = EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+            SetLastError(0);
+            int length = GetWindowText(hwnd, buffer, buffer.Capacity);
+            if (length == 0 && Marshal.GetLastWin32Error() != 0) return false;
+            if (length != title.Length || buffer.ToString() != title) return true;
+            if (match != IntPtr.Zero) return false;
+            match = hwnd;
+            return true;
+        }, IntPtr.Zero);
+        if (!complete || match == IntPtr.Zero || (window != null && match != boundHandle))
+            throw new InvalidOperationException();
+        return match;
+    }
+
+    static int Owner(IntPtr hwnd) {
+        int owner;
+        if (GetWindowThreadProcessId(hwnd, out owner) == 0 || owner <= 0)
+            throw new InvalidOperationException();
+        return owner;
+    }
+
+    static AutomationElement LocateNative() {
+        IntPtr hwnd = UniqueCaption();
+        int owner = Owner(hwnd);
+        if ((window != null && owner != pid) || !Matches(owner)) throw new InvalidOperationException();
+        var el = AutomationElement.FromHandle(hwnd);
+        var info = el.Current;
+        if (info.NativeWindowHandle != hwnd.ToInt32() || info.ProcessId != owner ||
+            info.ClassName == "ApplicationFrameWindow" || info.Name != title || info.IsOffscreen ||
+            (window != null && !Automation.Compare(window, el)) ||
+            UniqueCaption() != hwnd || Owner(hwnd) != owner) throw new InvalidOperationException();
+        boundHandle = hwnd;
+        return el;
     }
 
     static void Discover() {
@@ -163,6 +217,15 @@ class Uia {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         try {
             var binding = json.Deserialize<string[]>(Console.ReadLine());
+            if (binding.Length >= 4 && binding[0] == "win32") {
+                if (!(binding.Length == 4 && binding[1] == "pid") &&
+                    !(binding.Length == 5 && binding[1] == "exe" &&
+                        (binding[4] == "run" || binding[4] == "discover"))) return 1;
+                nativeTitle = true;
+                binding = binding.Length == 4 ? new[] { binding[2], binding[3] } :
+                    new[] { binding[2], binding[3], binding[4] };
+            }
+            if (binding.Length != 2 && binding.Length != 3) return 1;
             if (binding.Length == 3) {
                 executable = binding[0];
                 if (String.IsNullOrWhiteSpace(executable)) return 1;

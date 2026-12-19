@@ -21,6 +21,8 @@ class TestWindow {
             Title = args.Length > 0 && args[0] != "-SecondField" ? args[0] : "Skydive test " + pid,
             Width = 340, Height = 180, ShowActivated = false, Content = panel
         };
+        if (Array.IndexOf(args, "-DifferentName") >= 0)
+            AutomationProperties.SetName(window, window.Title + " accessible");
         var topic = new TextBox();
         var save = new Button { Content = "Save" };
         var state = new TextBlock { Text = "pending" };

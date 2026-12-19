@@ -29,6 +29,8 @@ function target(config: Exclude<Target, Group>): EdgeFlow | WindowsFlow {
         typeof c.equals !== 'string' || !c.equals.length || c.equals.length > 2048) ||
       new Set(click.map(c => c.key)).size !== click.length) throw Error('invalid_scope')
   if (kind === 'windows' && typeof config.title === 'string' && config.title.trim()) {
+    if (config.nativeTitle !== undefined && typeof config.nativeTitle !== 'boolean') throw Error('invalid_target')
+    if (config.nativeTitle && /[\0\p{Cs}]/u.test(config.title)) throw Error('invalid_target')
     if (config.executable === undefined && typeof config.pid === 'number' &&
         Number.isSafeInteger(config.pid) && config.pid > 0) return structuredClone(config)
     if (config.pid === undefined && typeof config.executable === 'string' &&
