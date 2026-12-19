@@ -41,6 +41,25 @@ test('default grants no actions and a cancelled or changed selection produces no
   assert.equal(result.stdout,'')
 })
 
+test('explicit modes keep local, observation, actions and OCR permissions separate',async()=>{
+  const run=(args,answers,inspect=snapshot)=>configure([row],async()=>answers.shift(),()=>{},inspect,undefined,args)
+  for (const args of [['--other'],['--local','--goal'],['--actions','--ocr'],['--goal','--ocr'],['--local','--local']])
+    await assert.rejects(run(args,[]),/invalid_modes/)
+  const entry=text=>JSON.parse(text).at(-1).insert[0]
+  const start=['1','OK','E1','','']
+  for (const action of ['E4/1','E2/2','E1/12','E1/1 E1/1'])
+    await assert.rejects(run(['--actions'],[...start,action,'SAVE']),/invalid_choice/)
+  for (const observe of ['','E2','E1 E1'])
+    await assert.rejects(run(['--goal'],[...start,observe,'SAVE']),/invalid_/)
+  const goal=entry(await run(['--actions','--goal'],[...start,'E1/5 E1/10','E1','SAVE']))
+  assert.deepEqual(goal.config.windowsGoal,{observe:['E1']})
+  assert.deepEqual(goal.config.flow.actions,[['scroll','E1','down'],['navigate','E1','Home']])
+  const local=entry(await run(['--local'],[...start,'SAVE']))
+  assert.match(local.name,/direct\.js$/)
+  assert.equal(local.config.windowsGoal,undefined)
+  assert.equal(local.config.flow.actions,undefined)
+})
+
 test('chosen permissions load in the plugin and reach the selected synthetic window only',async t=>{
   const signal=AbortSignal.timeout(25000)
   const child=spawnWindow()
