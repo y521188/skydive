@@ -23,9 +23,9 @@ test('only exact single-window actions can be configured',()=>{
   assert.ok(load(base).description.includes(JSON.stringify(actions)))
 })
 
-async function fixture(t){
+async function fixture(t,...args){
   const title='Actions '+process.pid
-  const child=spawnWindow(title,'-Actions')
+  const child=spawnWindow(title,'-Actions',...args)
   const lines=createInterface({input:child.stdout})
   t.after(()=>{lines.close();child.kill()})
   const signal=AbortSignal.timeout(20000)
@@ -67,4 +67,17 @@ test('scope, revoked permission, cancellation and replay block further changes',
   assert.deepEqual(events,['ready'])
   await assert.rejects(exec(normal,[control,control,actions[0]]),/1 verified, no_pending_write.*validation/)
   assert.deepEqual(events,['ready','on'])
+})
+
+test('unavailable, wrong type, wrong direction and unconfirmed actions never advance',async t=>{
+  const {scope,exec,events}=await fixture(t,'-RejectChange')
+  await assert.rejects(exec(load(scope),[['scroll','area','right'],actions[0]]),/0 verified/)
+  for(const key of ['absent','topic']){
+    const cmd=['toggle',key,'on']
+    await assert.rejects(exec(load({...scope,actions:[cmd,...actions]}),[cmd,actions[0]]),/0 verified/)
+  }
+  assert.deepEqual(events,['ready'])
+  // A real application change happened, then the app undid it before UIA readback.
+  await assert.rejects(exec(load(scope),[actions[1],actions[0]]),/0 verified, write_unknown.*adapter/)
+  assert.deepEqual(events,['ready','on','off'])
 })

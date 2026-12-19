@@ -43,6 +43,8 @@ class TestWindow {
             flag.Checked += delegate { Console.WriteLine("on"); };
             flag.Unchecked += delegate { Console.WriteLine("off"); };
             Add(panel,flag,"flag");
+            if (Array.IndexOf(args,"-RejectChange") >= 0)
+                flag.Checked += delegate { flag.IsChecked = false; };
             foreach (string id in new[] {"area","page"}) {
                 var area = new ScrollViewer { Height = 60, Content = new Border {Height=500,Width=900},
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Visible };
