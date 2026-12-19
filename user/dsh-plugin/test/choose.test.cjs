@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { once } = require('node:events')
 const { spawnSync } = require('node:child_process')
-const { configure } = require('../dist/choose')
+const { configure, publish } = require('../dist/choose')
 const { choices } = require('../dist/selection')
 const { apply } = require('../dist')
 const { spawnWindow } = require('./window.cjs')
@@ -69,4 +69,46 @@ test('chosen permissions load in the plugin and reach the selected synthetic win
   assert.deepEqual(JSON.parse(result).steps.map(r=>r.value),['A42','saved A42','saved A42'])
   const raw={kind:'windows',pid:child.pid,title:options[1].title,read:['state'],set:[],click:[]}
   assert.equal((await windowsFlow(raw,['["read","state"]\n'],signal))[0].value,'saved A42')
+})
+
+test('cancelling delayed final inspection prevents publication, including late results',async()=>{
+  const stop=new AbortController()
+  const answers=['1','OK','','','SAVE']
+  let n=0
+  const check=async()=>{
+    if (++n===2) await new Promise(resolve=>setImmediate(()=>{stop.abort();resolve()}))
+    return snapshot()
+  }
+  await assert.rejects(configure([row],async()=>answers.shift(),()=>{},check,stop.signal),/abort/i)
+  assert.equal(n,2)
+})
+
+test('a cancelled or interrupted file write leaves no partial patch',async t=>{
+  const fs=require('node:fs/promises')
+  const path=require('node:path')
+  const parent=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'skydive-choose-test-'))
+  t.after(()=>fs.rmdir(parent))
+  const original=fs.open
+  for(const cancel of [false,true]) {
+    const stop=new AbortController()
+    const mock=t.mock.method(fs,'open',async(...args)=>{
+      const handle=await original(...args)
+      return {
+        close:()=>handle.close(),
+        async writeFile(){
+          await handle.writeFile('partial')
+          if (cancel) stop.abort()
+          else throw Error('write failed')
+        },
+      }
+    })
+    await assert.rejects(publish('contents',stop.signal,parent),cancel?/abort/i:/write failed/)
+    mock.mock.restore()
+    assert.deepEqual(await fs.readdir(parent),[])
+  }
+  const file=await publish('contents',new AbortController().signal,parent)
+  assert.equal(await fs.readFile(file,'utf8'),'contents\n')
+  assert.deepEqual(await fs.readdir(path.dirname(file)),['window.yml'])
+  await fs.unlink(file)
+  await fs.rmdir(path.dirname(file))
 })

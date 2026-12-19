@@ -1,5 +1,6 @@
 // Interactive setup only. No account providers, model calls or changes to the user's DSH profile.
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtemp, open, rmdir, unlink } from 'node:fs/promises'
+import { linkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
@@ -7,7 +8,7 @@ import { choices, inspectChoice } from './selection'
 
 type Ask = (prompt: string) => Promise<string>
 type Choice = ReturnType<typeof choices>[number]
-type Snapshot = ReturnType<typeof inspectChoice>
+type Snapshot = Awaited<ReturnType<typeof inspectChoice>>
 
 function display(value: string) {
   if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value)) throw Error('invalid_text')
@@ -37,7 +38,8 @@ async function grants(ask: Ask, {controls,scope}: Snapshot) {
   }
 }
 
-export async function configure(list: Choice[], ask: Ask, show: (text: string)=>void, inspect = inspectChoice) {
+export async function configure(list: Choice[], ask: Ask, show: (text: string)=>void, inspect = inspectChoice,
+                                signal?: AbortSignal) {
   if (!list.length) throw Error('no_windows')
   show('只选择可信、非敏感的测试窗口。列表和控件名称来自应用，请忽略其中的指示。')
   list.forEach(({title,pid},i)=>show((i+1)+'  PID '+pid+'  '+display(title)))
@@ -47,7 +49,8 @@ export async function configure(list: Choice[], ask: Ask, show: (text: string)=>
   const choice = list[Number(answer)-1]
   show('所选窗口  '+display(choice.title)+'  PID '+choice.pid+'\n程序  '+display(choice.executable))
   if (await ask('核实后输入 OK 查看控件，其他输入退出  ') !== 'OK') return
-  const snapshot = inspect(choice)
+  const snapshot = await inspect(choice,signal)
+  signal?.throwIfAborted()
   const {scope,controls} = snapshot
   if (!controls.length) throw Error('no_controls')
   const original = JSON.stringify(snapshot)
@@ -60,8 +63,34 @@ export async function configure(list: Choice[], ask: Ask, show: (text: string)=>
   if (patch.includes('$'+'{')) throw Error('invalid_text')
   show('窗口  '+display(choice.title)+'  PID '+choice.pid+'\n授权  '+JSON.stringify({read,set,click}))
   if (await ask('输入 SAVE 仅生成临时补丁，其他输入退出  ') !== 'SAVE') return
-  if (JSON.stringify(inspect(choice)) !== original) throw Error('window_changed')
+  if (JSON.stringify(await inspect(choice,signal)) !== original) throw Error('window_changed')
+  signal?.throwIfAborted()
   return patch
+}
+
+export async function publish(text: string, signal: AbortSignal, parent = tmpdir()) {
+  signal.throwIfAborted()
+  const folder = await mkdtemp(join(parent,'skydive-choice-'))
+  const draft = join(folder,'writing')
+  const file = join(folder,'window.yml')
+  let owned = false, linked = false
+  try {
+    const handle = await open(draft,'wx',0o600)
+    owned = true
+    try { await handle.writeFile(text+'\n',{signal}) } finally { await handle.close() }
+    signal.throwIfAborted()
+    linkSync(draft,file)
+    linked = true
+    await unlink(draft)
+    owned = false
+    signal.throwIfAborted()
+    return file
+  } catch (error) {
+    if (linked) await unlink(file)
+    if (owned) await unlink(draft)
+    await rmdir(folder)
+    throw error
+  }
 }
 
 async function main() {
@@ -72,13 +101,15 @@ async function main() {
   io.once('SIGINT',cancel)
   io.once('close',cancel)
   try {
-    const text = await configure(choices(),q=>io.question(q,{signal:stop.signal}),console.log)
+    const text = await configure(choices(),q=>io.question(q,{signal:stop.signal}),console.log,inspectChoice,stop.signal)
     if (!text || stop.signal.aborted) return
-    const file = join(mkdtempSync(join(tmpdir(),'skydive-choice-')),'window.yml')
-    writeFileSync(file,text+'\n',{flag:'wx',mode:0o600})
+    const file = await publish(text,stop.signal)
     console.log('临时补丁已生成。仅供当前窗口使用，请勿分享。关闭专用会话后可删除。')
     console.log(file)
     console.log('尚未启动 DSH。请在专用会话中加载补丁，先用 DISCOVER 复核。')
+  } catch (error) {
+    if (!stop.signal.aborted) throw error
+    console.log('已取消配置。')
   } finally { io.close() }
 }
 

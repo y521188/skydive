@@ -112,8 +112,8 @@ test('user-selected window exposes only temporary references and checks identity
   const [choice] = list
   assert.equal(choice.title,'Skydive test '+app.pid)
   for (const change of [{pid:process.pid},{handle:1},{started:'1'},{executable:process.execPath}])
-    assert.throws(()=>inspectChoice({...choice,...change}),/selection_unavailable/)
-  const {scope,controls} = inspectChoice(choice)
+    await assert.rejects(inspectChoice({...choice,...change}),/selection_unavailable/)
+  const {scope,controls} = await inspectChoice(choice)
   const key = type=>controls.find(c=>c.type==='ControlType.'+type).id
   assert.deepEqual(controls.map(c=>c.id),['E1','E2','E3'])
   const field=key('Edit'),save=key('Button'),state=key('Text')
