@@ -4,7 +4,24 @@ import { runFlow, type Command } from './flow'
 export type Group = {
   kind: 'group'
   windows: Record<string, WindowsFlow>
-  transfers: [string, string][]
+  transfers: [source: string, destination: string, expected: string][]
+}
+
+function transferRules(config: Group, read: string[], set: string[]) {
+  const rules = structuredClone(config.transfers)
+  if (!Array.isArray(rules)) throw Error('invalid_transfer')
+  const pairs = new Set<string>()
+  for (const rule of rules) {
+    if (!Array.isArray(rule) || rule.length !== 3) throw Error('invalid_transfer')
+    const [from,to,expected] = rule
+    if (!read.includes(from) || !set.includes(to) || aliasOf(from) === aliasOf(to) ||
+        typeof expected !== 'string' || !expected || Buffer.byteLength(expected) > 2048 ||
+        /[\p{Cc}\p{Cs}]/u.test(expected)) throw Error('invalid_transfer')
+    const pair = from + ':' + to
+    if (pairs.has(pair)) throw Error('invalid_transfer')
+    pairs.add(pair)
+  }
+  return rules
 }
 
 export function routes(config: Group, validate: (scope: WindowsFlow) => unknown) {
@@ -27,17 +44,15 @@ export function routes(config: Group, validate: (scope: WindowsFlow) => unknown)
     set.push(...scope.set.map(qualify))
     click.push(...scope.click.map(c => ({...c, key:qualify(c.key), check:qualify(c.check)})))
   }
-  const transfers = structuredClone(config.transfers)
-  if (!Array.isArray(transfers) || transfers.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
-      !read.includes(pair[0]) || !set.includes(pair[1]) || aliasOf(pair[0]) === aliasOf(pair[1])))
-    throw Error('invalid_transfer')
+  const transfers = transferRules(config,read,set)
   const windows = new Map(entries)
   const discovery = (text: string) => text.startsWith('DISCOVER ') && windows.has(text.slice(9))
   return {
     kind:'group' as const, read, set, click, discovery,
     help:' Use DISCOVER alias alone for metadata. Aliases ' + JSON.stringify([...windows.keys()]) +
       '. For set, value MUST be a source key read earlier in this plan. Allowed [source,destination] ' +
-      JSON.stringify(transfers) + '. Read again to refresh before writing.',
+      JSON.stringify(transfers.map(([from,to]) => [from,to])) +
+      '. The observed value must exactly match the host rule. Read again to refresh before writing.',
     async run(text: string, chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
       if (discovery(text)) return windowsFlow(windows.get(text.slice(9))!, null, signal)
       return execute(windows, transfers, chunks, signal, checkWrite)
@@ -52,6 +67,12 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
                        chunks: AsyncIterable<string>, signal: AbortSignal, checkWrite: () => void) {
   const sessions = new Map<string, ReturnType<typeof openWindow>>()
   const observed = new Map<string, string>()
+  const validate = ([op,key,arg]: Command) => {
+    if (op !== 'set') return
+    const value = observed.get(arg)
+    if (!transfers.some(([from,to,expected]) => from === arg && to === key && value === expected))
+      throw Error('invalid_transfer')
+  }
   // A later read must not change the snapshot associated with an earlier set.
   const copied = new Map<string, { from: string; value: string }[]>()
   const session = (key: string) => {
@@ -65,9 +86,8 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
     return await runFlow(chunks, async ([op,key,arg]) => {
       const dest = session(key)
       if (op === 'set') {
-        const value = observed.get(arg)
-        if (!transfers.some(([from,to]) => from === arg && to === key) ||
-            !value || Buffer.byteLength(value) > 2048 || /\p{Cc}/u.test(value)) throw Error('invalid_transfer')
+        // Validation and dispatch run synchronously against this task's own observations.
+        const value = observed.get(arg)!
         const written = await dest.send(['set',local(key),value], async () => {
           if (await session(arg).send(['read',local(arg)]) !== value) throw Error('stale_source')
         })
@@ -92,7 +112,7 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
       const value = await dest.send(command)
       if (op !== 'click') observed.set(key,value)
       return value
-    }, signal)
+    }, signal, validate)
   } finally {
     for (const window of sessions.values()) window.close()
   }

@@ -43,7 +43,7 @@ async function group() {
     const src = await open(), dst = await open()
     dst.set.push('topic')
     dst.click.push({key:'save',check:'state',equals:'saved pending'})
-    run({kind:'group',windows:{src,dst},transfers:[['src_state','dst_topic']]}, 'workspace-write')
+    run({kind:'group',windows:{src,dst},transfers:[['src_state','dst_topic','pending']]}, 'workspace-write')
     let tool
     require(join(plugin,'dist')).apply({tools:{register(t) {
       if (t.name === 'skydive_flow') tool = t
