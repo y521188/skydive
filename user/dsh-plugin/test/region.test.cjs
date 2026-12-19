@@ -22,6 +22,13 @@ test('region grants only fixed local OCR on the selected synthetic client',async
   const [{title,...identity}]=choices(app.pid)
   const selection={...identity,controls:[]}
   const flow={kind:'windows',nativeTitle:true,title,selection,region,read:[],set:[],click:[]}
+  const answers=['1','OK','420 200 80 80 300 100 en-US','SAVE']
+  const patch=await require('../dist/choose').configure(choices(app.pid),async()=>answers.shift(),()=>{},
+    undefined,signal,['--local','--ocr'])
+  const entry=JSON.parse(patch).at(-1).insert[0]
+  assert.equal(entry.id,'skydive-windows-local')
+  assert.deepEqual(entry.config.flow.region,region)
+  assert.deepEqual(entry.config.flow.set,[])
   for(const changes of [{width:0},{height:513},{x:-1},{y:101},{clientWidth:379},{x:1.5},{language:''},{extra:true}])
     assert.throws(()=>register({...flow,region:{...region,...changes}}),/invalid_region/)
   for (const change of [{selection:undefined,pid:app.pid},{set:['topic']},{read:['state']},{actions:[['select','E1']]}])

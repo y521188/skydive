@@ -27,7 +27,12 @@ async function run(){
     const home=mkdtempSync(join(tmpdir(),'skydive-local-'))
     const file=join(home,'local.yml')
     const bare=process.argv.includes('--bare')
-    writeFileSync(file,JSON.stringify([
+    const wizard=process.argv.includes('--wizard')
+    if (wizard && !bare) throw Error('use --bare with --wizard')
+    const answers=['1','OK',state,topic,save,state,'saved A42','SAVE']
+    const patch=wizard && await require(join(plugin,'dist/choose')).configure(choices(app.pid),
+      async()=>answers.shift(),()=>{},inspectChoice,signal,['--local'])
+    writeFileSync(file,wizard?patch:JSON.stringify([
       {id:'headless-runner',disabled:true},{id:'session-title-llm',disabled:true},
       ...bare ? [] : [{id:'agent-default-model',config:{provider:'offline',model:'offline'}}],
       {insert:[...bare ? [] : [{id:'offline',name:path(join(__dirname,'offline.cjs'))}],
