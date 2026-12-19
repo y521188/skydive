@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Frame, ControlAction } from '../dist/protocol'
-import { shutdownProcess } from './process'
+import { requirePipes, shutdownProcess } from './process'
 
 export type NativeAction = ['select',string] | [Exclude<ControlAction,'select'>,string,string]
 export type Command = ['read' | 'click', string] | ['set' | 'wait' | 'watch', string, string] | NativeAction
@@ -58,6 +58,7 @@ function scheduler(signal: AbortSignal) {
   const child = spawn(join(__dirname, 'skydive-exec.exe'), ['--flow'], {
     windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { SystemRoot: process.env.SystemRoot },
   })
+  requirePipes(child,'flow_rejected: 0 verified, no_pending_write: do not retry [validation]')
   const lines = createInterface({ input: child.stdout })
   const replies = lines[Symbol.asyncIterator]()
   const state = shutdownProcess(child, lines, signal)

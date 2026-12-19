@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { runFlow, writes, type Command, type NativeAction } from './flow'
-import { shutdownProcess } from './process'
+import { requirePipes, shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
 import { selectedBinding, type Selection, type Region } from './selection'
 
@@ -28,15 +28,7 @@ function launch(args: string[]): Helper {
   const child = spawn(join(__dirname, 'skydive-uia.exe'), args, {
     stdio: ['pipe','pipe','ignore'], windowsHide: true, env: { SystemRoot: process.env.SystemRoot },
   })
-  // On EMFILE/ENFILE Node may queue an error before creating either pipe.
-  // Report failure here and handle the deferred notification on this child only.
-  if (!child.pid || !child.stdin || !child.stdout) {
-    child.on('error', () => {})
-    child.stdin?.on('error', () => {})
-    child.stdin?.end()
-    if (child.pid) child.kill()
-    throw Error('uia_unavailable')
-  }
+  requirePipes(child,'uia_unavailable')
   return child
 }
 

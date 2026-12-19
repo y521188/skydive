@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { requirePipes } from './process'
 
 export async function acquireStopKey(controller: AbortController, signal: AbortSignal) {
   signal.throwIfAborted()
   const child = spawn(join(__dirname, 'skydive-stop.exe'), [], {
     windowsHide:true, stdio:['pipe','pipe','ignore'], env:{SystemRoot:process.env.SystemRoot},
   })
+  requirePipes(child,'stop_key_unavailable')
   let closing = false
   const events = createInterface({ input:child.stdout })
   const closed = new Promise<void>(resolve => child.once('close', () => {

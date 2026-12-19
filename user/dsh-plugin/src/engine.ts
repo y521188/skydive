@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { requirePipes } from './process'
 
 import { VERSION, type Observation, type Reply } from '../dist/protocol'
 export type Action = Exclude<Reply['action'], 'stop' | 'done'>
@@ -21,6 +22,7 @@ export async function execute(port: SearchPort, signal: AbortSignal, mark?: (eve
   const child = spawn(join(__dirname, 'skydive-exec.exe'), [], {
     windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { SystemRoot: process.env.SystemRoot },
   })
+  requirePipes(child,'engine_disconnected')
   const lines = createInterface({ input: child.stdout })
   const replies = lines[Symbol.asyncIterator]()
   const stop = () => { child.kill(); lines.close() }
