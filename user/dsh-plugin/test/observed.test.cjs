@@ -22,7 +22,7 @@ const scope={kind:'windows',pid:1234,title:'Private title',nativeTitle:true,read
   click:[{key:'save',check:'state',equals:'saved A42'}]}
 function register(flow,stream,options={windowsGoal:{observe:['state']}}){
   let tool
-  const ctx={get:k=>k==='llm'?{stream}:{current:()=> 'workspace-write'},
+  const ctx={on(){},get:k=>k==='llm'?{stream}:{current:()=> 'workspace-write'},
     tools:{register(t){if(t.name==='skydive_flow') tool=t}}}
   apply(ctx,{flow,...options,reuse:false})
   return tool
@@ -60,7 +60,7 @@ test('one task streams an action before finish and observes the application betw
       if (item===set) assert.deepEqual(await independent(),['A42','pending'])
     })
   })
-  const agent={session:{},model:{current:()=>({provider:'offline',model:'test'})}}
+  const agent={session:{id:'one'},model:{current:()=>({provider:'offline',model:'test'})}}
   const result=JSON.parse(await tool.execute({goal:'Save A42'},{agent,signal:signal()}))
   assert.deepEqual(requests.map(r=>r.observations.state),['pending','pending','saved A42'])
   assert.deepEqual(requests[2].completed,[['set','topic'],['click','save']])
@@ -78,7 +78,8 @@ test('selection changes before a command, at commit or during finish revoke the 
   t.after(()=>app.kill())
   assert.equal((await once(app.stdout,'data',{signal:signal()}))[0].toString().trim(),'ready')
   const flow={...scope,pid:app.pid,title:'Skydive test '+app.pid}
-  for (const when of ['model','session','commit','finish']) {
+  for (const when of ['restore','mid-session','dispose','model','session','commit','finish']) {
+    const events={}
     const selection={provider:'offline',model:'initial'}
     const agent={session:{id:'one'},model:{current:()=>selection}}
     let calls=0, checks=0, tool
@@ -86,11 +87,22 @@ test('selection changes before a command, at commit or during finish revoke the 
       calls++
       if (when==='model') selection.model='changed'
       if (when==='session') agent.session.id='two'
+      if (when==='restore') {
+        selection.model='other'
+        events['session/event']?.(agent.session,{type:'model/selection'})
+        selection.model='initial'
+      }
+      if (when==='dispose') events['session/disposed']?.(agent.session)
+      if (when==='mid-session') {
+        agent.session.id='two'
+        yield {type:'text-delta',index:0,text:''}
+        agent.session.id='one'
+      }
       yield* reply(when==='finish'||calls>1?done:set,()=>{
         if (when==='finish') selection.provider='changed'
       })
     }
-    apply({get:key=>key==='llm'?{stream}:{current(){
+    apply({on(name,fn){events[name]=fn},get:key=>key==='llm'?{stream}:{current(){
       if (++checks===2 && when==='commit') selection.reasoningEffort='high'
       return 'workspace-write'
     }},tools:{register(t){if(t.name==='skydive_flow') tool=t}}},

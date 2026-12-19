@@ -14,6 +14,7 @@ export type Target = Group | EdgeFlow | WindowsFlow | 'demo'
 type Selection = { provider: string; model: string; reasoningEffort?: string }
 type Call = { signal: AbortSignal; agent?: { session: {id?:string}; model?: { current(): Selection } } }
 export interface FlowHost {
+  on?(name:'session/event'|'session/disposed', listener:(session:{id?:string},event?:{type:string})=>void):unknown
   get?(key: string): any
   effect?: (setup: () => () => Promise<void>) => unknown
   tools: { register(tool: ReturnType<typeof flowTool>): void }
@@ -73,6 +74,16 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
     (actions?.length ? ' Additional exact commands, once per control: '+JSON.stringify(actions) : '')
   const input = stream ? 'goal' : 'plan'
   let busy = false
+  let active: {id:string; stop:AbortController} | undefined
+  if (keys) {
+    if (!ctx.on) throw Error('missing_session_events')
+    ctx.on('session/event',(session,event)=>{
+      if (active && session.id===active.id && event?.type==='model/selection') active.stop.abort()
+    })
+    ctx.on('session/disposed',session=>{
+      if (active && session.id===active.id) active.stop.abort()
+    })
+  }
   return {
     name: 'skydive_flow',
     description: 'Execute once on the configured ' + scope.kind + ' target. ' +
@@ -99,6 +110,11 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
         bound?.check()
       }
       if (!discover && scope.kind !== 'edge' && (set.length || click.length || actions?.length)) checkWrite()
+      if (bound) {
+        const id=call.agent?.session.id
+        if (!id) throw Error('missing_session')
+        active={id,stop}
+      }
       busy = true
       let completed = false
       let release: (() => Promise<void>) | undefined
@@ -129,8 +145,8 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
           throw Error(message)
         throw Error(signal.aborted ? 'flow_aborted: do not retry' : 'flow_failed: do not retry')
       } finally {
-        await release?.()
-        busy = false
+        try { await release?.() }
+        finally { active=undefined; busy=false }
         if (completed && bound) {
           try { signal.throwIfAborted(); bound.check() }
           catch { throw Error('flow_aborted: do not retry') }
