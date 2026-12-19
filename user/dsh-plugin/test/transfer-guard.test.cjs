@@ -95,3 +95,27 @@ for (const drift of ['dst','src','none','initial','empty']) test('verify transfe
     assert.equal(helper.exitCode,23)
   }
 })
+
+for (const drift of [false,true]) test('format-bound UIA transfer, destination changed: '+drift,async t=>{
+  const signal=AbortSignal.timeout(26000)
+  const [src,dst] = await Promise.all([open(t,signal),open(t,signal)])
+  const write = (scope,value)=>native.windowsFlow(scope,[JSON.stringify(['set','topic',value])+'\n'],signal)
+  await write(src,'SO-003251')
+  const evidence = observeClick(t,dst,drift ? ()=>write(dst,'SO-003252') : undefined)
+  const windows = {src:{...src,set:[]},dst:{...dst,click:[{key:'save',check:'state',equals:'saved SO-003251'}]}}
+  let tool
+  apply({get:()=>({current:()=> 'workspace-write'}),tools:{register(t) {
+    if (t.name==='skydive_flow') tool=t
+  }}}, {flow:{kind:'group',windows,transfers:[['src_topic','dst_topic',{prefix:'SO-',digits:6}]]},reuse:false})
+  const plan='["read","src_topic"]\n["set","dst_topic","src_topic"]\n["click","dst_save"]'
+  const run=tool.execute({plan},{signal,agent:{session:{}}})
+  if (drift) {
+    await assert.rejects(run,/2 verified, write_unknown/)
+    assert.equal(evidence.injected,true)
+    const helper=evidence.helper
+    if (helper.exitCode===null && !helper.signalCode) await once(helper,'exit',{signal})
+    assert.equal(helper.exitCode,23)
+  } else assert.equal(JSON.parse(await run).steps.at(-1).value,'saved SO-003251')
+  const result=await native.windowsFlow(dst,['["read","topic"]\n["read","state"]\n'],signal)
+  assert.deepEqual(result.map(r=>r.value),drift ? ['SO-003252','pending'] : ['SO-003251','saved SO-003251'])
+})
