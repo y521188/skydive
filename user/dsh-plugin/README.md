@@ -197,6 +197,14 @@ dsh headless --patch $patch --permission-mode read-only '只调用一次 skydive
 
 在 flow 同级显式设置 `stopKey: true` 后，执行 skydive_flow 时可按 Ctrl + Alt + F9 取消本次调用。热键被占用时工具拒绝启动，结束后释放。不会记录按键内容。已派发的操作可能生效，热键不终止整个 DSH 对话，不影响其他工具。移除选项后仍可使用 DSH 停止。
 
+## Windows 逐步规划
+
+只在受信任的测试会话启用。给 flow 增加同级配置 `"windowsGoal":{"observe":["state"]}`。从已授权 read 中指定 1 至 3 个键，覆盖按钮的所有结果键。多窗可指定 `["src_state","dst_state"]`。不要同时开启 streamPlan。工具输入改成 goal，例如「将 topic 填成 A42，点击一次 save，确认 state」。该选项会把目标、动作范围和所选读数交给 DSH 当前模型，最多增加四次规划调用。只需固定操作时可使用下方本地模式。
+
+每轮观察后生成一行指令，最多三条模型动作和一轮结束确认。写入前再次读取指定控件，若与本轮观察不同，停止写入，只允许有限次重新读取。planner.status 为 observation_changed 时请手动检查，planner_stopped 表示模型结束。两者都不能当成业务目标已完成的证明，需查看 steps 中的实际读回。部分操作可能在流结束前已生效，不要重试。planner.rounds 中的用量仅包含宿主提供的字段，elapsedMs 包括流中动作耗时。删除 windowsGoal 后重启恢复 plan。
+
+在插件源码目录可运行 `node test/flow-host.cjs "$exe" . --native --observed`，将 --native 改为 --group 复测跨窗。两者使用离线模型替身。
+
 ## Windows 中文指令直达
 
 在专用 DSH headless 补丁中，停用该次启动的 headless-runner 和 session-title-llm，插入 dist/direct.js 并配置单个 Windows flow。示例只允许发现与读取，替换其中的程序、标题和控件。不要叠加普通插件补丁。

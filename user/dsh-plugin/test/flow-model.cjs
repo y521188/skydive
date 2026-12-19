@@ -10,11 +10,20 @@ exports.apply = ctx => {
       const charmap = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('"104"'))
       const calculator = native && tools.some(t => t.name === 'skydive_flow' && t.description.includes('num4Button'))
       const group = tools?.some(t => t.name === 'skydive_flow' && t.description.includes('configured group'))
-      const plan = group ? '["read","src_state"]\n["set","dst_topic","src_state"]\n["click","dst_save"]' :
+      let plan = group ? '["read","src_state"]\n["set","dst_topic","src_state"]\n["click","dst_save"]' :
         calculator ? '["click","num4Button"]\n["click","num2Button"]\n["read","CalculatorResults"]' :
         charmap ? '["set","104","A42"]\n["read","104"]' :
         '["set","topic","A42"]\n["click","save"]\n' + (native ? '["read","state"]' : '["read","result"]')
       if (system?.startsWith('Return JSON Lines only.')) {
+        if (system.includes('One next command only')) {
+          const {observations,completed}=JSON.parse(messages[0].content[0].text)
+          const grouped=Object.hasOwn(observations,'src_state')
+          if (grouped) assert.equal(observations.src_state,'pending')
+          const status=grouped?observations.dst_state:observations.state
+          assert.equal(status,completed.length===2?(grouped?'saved pending':'saved A42'):'pending')
+          plan=(grouped?['["set","dst_topic","src_state"]','["click","dst_save"]','["done"]']:
+            ['["set","topic","A42"]','["click","save"]','["done"]'])[completed.length]+'\n'
+        }
         const end = plan.indexOf('\n') + 1
         yield { type:'block-start', index:0, blockType:'text' }
         yield { type:'text-delta', index:0, text:plan.slice(0,end) }
@@ -36,8 +45,14 @@ exports.apply = ctx => {
         yield { type:'block-end', index:0, block:{ type:'tool-call', id, name, arguments:args } }
       } else {
         const value = last.content.filter(c=>c.type==='text').map(c=>c.text).join('')
-        const values = JSON.parse(value).steps.map(s=>s.value)
-        if (group) assert.deepEqual(values,['pending','pending','saved pending'])
+        const {steps,planner}=JSON.parse(value)
+        const values = steps.map(s=>s.value)
+        if (planner) {
+          assert.equal(planner.rounds.length,3)
+          assert.equal(planner.status,'planner_stopped')
+          assert.equal(values.at(-1),group?'saved pending':'saved A42')
+          assert.deepEqual(steps.filter(s=>s.op!=='read').map(s=>s.op),['set','click'])
+        } else if (group) assert.deepEqual(values,['pending','pending','saved pending'])
         else if (calculator) {
           assert.equal(values.length, 3)
           assert.match(values[0], /\s4$/)
