@@ -1,5 +1,6 @@
 import { openWindow, windowsFlow, type WindowsFlow, type WindowStandby } from './windows-flow'
 import { runFlow, type Command } from './flow'
+import { permits } from './edge-flow'
 
 type Expected = string | { prefix: string; digits: number }
 export type Group = {
@@ -101,21 +102,24 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
   }
   // A later read must not change the snapshot associated with an earlier set.
   const copied = new Map<string, { from: string; value: string }[]>()
-  const session = (key: string) => {
+  const session = (key: string, op: Command[0]) => {
     const alias = aliasOf(key)
     const scope = windows.get(alias)
     if (!key.includes('_') || !scope) throw Error('invalid_route')
+    // Reject before binding a window or taking the one-shot standby. The
+    // adapter still checks the actual localized command on every send.
+    if (!permits(scope, [op,local(key)])) throw Error('not_allowed')
     if (!sessions.has(alias)) sessions.set(alias, openWindow(scope, signal, false, checkWrite, standby))
     return sessions.get(alias)!
   }
   try {
     return await runFlow(chunks, async ([op,key,arg]) => {
-      const dest = session(key)
+      const dest = session(key,op)
       if (op === 'set') {
         const value = observed.get(arg)!
         if (dynamic.has(key) && await dest.send(['read',local(key)]) !== '') throw Error('nonempty_destination')
         const written = await dest.send(['set',local(key),value], async () => {
-          if (await session(arg).send(['read',local(arg)]) !== value) throw Error('stale_source')
+          if (await session(arg,'read').send(['read',local(arg)]) !== value) throw Error('stale_source')
         })
         const alias = aliasOf(key)
         const inputs = copied.get(alias) ?? []
@@ -131,7 +135,7 @@ async function execute(windows: Map<string, WindowsFlow>, transfers: Group['tran
           // checks again after the awaits, just before committing the click.
           checkWrite()
           for (const {from,value} of inputs) {
-            if (await session(from).send(['read',local(from)]) !== value) throw Error('stale_source')
+            if (await session(from,'read').send(['read',local(from)]) !== value) throw Error('stale_source')
           }
         })
       }
