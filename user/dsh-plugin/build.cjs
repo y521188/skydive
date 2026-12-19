@@ -40,3 +40,12 @@ execFileSync(join(framework, 'csc.exe'), [
     '/r:' + join(framework, 'WPF', name + '.dll')),
   join(__dirname, '../../execution/windows/Uia.cs'),
 ], { stdio: 'inherit', windowsHide: true })
+
+// Test fixture only. Keep it outside the published dist directory.
+mkdirSync('build', { recursive: true })
+execFileSync(join(framework, 'csc.exe'), [
+  '/nologo', '/optimize+', '/out:build/skydive-test-window.exe', '/r:System.Xaml.dll',
+  ...['PresentationCore', 'PresentationFramework', 'WindowsBase'].map(name =>
+    '/r:' + join(framework, 'WPF', name + '.dll')),
+  join(__dirname, 'test/Window.cs'),
+], { stdio: 'inherit', windowsHide: true })

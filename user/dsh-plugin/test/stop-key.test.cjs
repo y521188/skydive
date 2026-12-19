@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { once } = require('node:events')
+const { executable, spawnWindow } = require('./window.cjs')
 const { join } = require('node:path')
 const { acquireStopKey } = require('../dist/stop-key')
 const { apply } = require('../dist')
@@ -47,9 +48,7 @@ test('synthetic WM_HOTKEY reaches only the helper message queue', async t => {
 })
 
 test('stop during native watch prevents the next write in an automatically bound window', async t => {
-  const executable = join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe')
-  const window = cp.spawn(executable, ['-NoProfile','-STA','-File',join(__dirname,'window.ps1')],
-    { windowsHide:true, stdio:['ignore','pipe','inherit'] })
+  const window = spawnWindow()
   t.after(() => window.kill())
   const signal = AbortSignal.timeout(25000)
   assert.equal(await Promise.race([once(window.stdout,'data',{signal}).then(([v])=>v.toString().trim()),
