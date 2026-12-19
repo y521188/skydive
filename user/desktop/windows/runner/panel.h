@@ -50,17 +50,4 @@ void Reveal(HWND hwnd) {
   SetForegroundWindow(hwnd);
 }
 
-bool Dictate(HWND hwnd) {
-  if (GetForegroundWindow() != hwnd || !IsChild(hwnd, GetFocus())) return false;
-  for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 72}) {
-    if (GetAsyncKeyState(key) & 0x8000) return false;
-  }
-  INPUT keys[4]{};
-  for (int i = 0; i < 4; ++i) {
-    keys[i].type = INPUT_KEYBOARD;
-    keys[i].ki.wVk = (i == 0 || i == 3) ? VK_LWIN : 'H';
-    keys[i].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
-  }
-  return SendInput(4, keys, sizeof(INPUT)) == 4;
-}
 }  // namespace

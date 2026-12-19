@@ -28,9 +28,10 @@ void main() {
     await t.tap(find.text('跳过此项'));
     await t.pumpAndSettle();
     expect(calls, isNot(contains('voice')));
-    await t.tap(find.byTooltip('启动听写'));
+    await t.tap(find.byTooltip('听写提示'));
     await t.pumpAndSettle();
-    expect(calls, contains('voice'));
+    expect(calls, isNot(contains('voice')));
+    expect(find.text('请按 Win + H 开启 Windows 听写'), findsOneWidget);
     await t.enterText(find.byType(TextField), '你好。');
     await t.pump();
     await t.tap(find.text('确认并完成'));
