@@ -32,6 +32,13 @@ export async function acquireStopKey(controller: AbortController, signal: AbortS
       signal.addEventListener('abort', cancel, {once:true})
       child.once('error', failed)
       child.stdin.once('error', failed)
+      // A broken output pipe may have lost a stop even during release.
+      const outputFailed = () => {
+        controller.abort()
+        reject(Error('stop_key_unavailable'))
+      }
+      events.on('error', outputFailed)
+      child.stdout.on('error', outputFailed)
       events.once('close', failed)
       let ready = false
       events.on('line', line => {

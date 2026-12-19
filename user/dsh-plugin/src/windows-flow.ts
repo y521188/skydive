@@ -51,6 +51,7 @@ export class WindowStandby {
     }))
     child.on('error', retire)
     child.stdin.on('error', retire)
+    child.stdout.on('error', retire)
     const timer = setTimeout(retire, Math.max(0, until - performance.now())).unref()
     this.idle = { child, until, timer, closed }
   }
