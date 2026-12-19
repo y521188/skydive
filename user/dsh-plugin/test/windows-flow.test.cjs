@@ -29,6 +29,33 @@ test('native WPF set, click, wait, read and binding checks', async t => {
   }
 })
 
+test('missing or incompatible controls never signal ready for set or click', async t => {
+  const signal = AbortSignal.timeout(20000)
+  const app = spawnWindow()
+  t.after(() => app.kill())
+  assert.equal((await once(app.stdout,'data',{signal}))[0].toString().trim(),'ready')
+  const scope = {kind:'windows', pid:app.pid, title:'Skydive test ' + app.pid, nativeTitle:true,
+    set:['absent','save','topic'], read:['state','topic'],
+    click:['absent','topic','save'].map(key=>({key,check:'state',equals:'saved A42'}))}
+  const ready = []
+  for (const cmd of [['set','absent','A42'],['click','absent'],['set','save','A42'],['click','topic']]) {
+    const session = openWindow(scope,signal)
+    try {
+      assert.equal(await session.send(['read','state']),'pending')
+      await assert.rejects(session.send(cmd,async()=>{ ready.push(cmd) }),/uia_unavailable/)
+    } finally { session.close() }
+  }
+  const valid = openWindow(scope,signal)
+  try {
+    assert.equal(await valid.send(['read','topic']),'')
+    assert.equal(await valid.send(['read','state']),'pending')
+    for (const cmd of [['set','topic','A42'],['click','save']])
+      await valid.send(cmd,async()=>{ ready.push(cmd) })
+    assert.equal(await valid.send(['read','state']),'saved A42')
+    assert.deepEqual(ready,[['set','topic','A42'],['click','save']])
+  } finally { valid.close() }
+})
+
 test('click rechecks the second edit even if it changes after ready', async t => {
   const signal = AbortSignal.timeout(20000)
   const app = spawnWindow('-SecondField')

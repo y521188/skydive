@@ -181,6 +181,13 @@ partial class Uia {
         return text;
     }
 
+    static AutomationElement WriteTarget(string op, string key) {
+        var el = Active(key);
+        var expected = op == "click" ? ControlType.Button : ControlType.Edit;
+        if (el.Current.ControlType != expected) throw new InvalidOperationException();
+        return el;
+    }
+
     static void Write(string op, string key, string check, string expected) {
         if (op == "click") {
             // Share only the root of this read-only pass. Resolve each control
@@ -194,11 +201,10 @@ partial class Uia {
                 if (current != input.Value) throw new InputChangedException();
             }
         }
-        var el = Control(Locate(), key);
-        if (el == null || !el.Current.IsEnabled) throw new InvalidOperationException();
-        if (op == "click" && el.Current.ControlType == ControlType.Button) {
+        var el = WriteTarget(op, key);
+        if (op == "click") {
             ((InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-        } else if (op == "set" && el.Current.ControlType == ControlType.Edit) {
+        } else if (op == "set") {
             ((ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern)).SetValue(expected);
         } else throw new InvalidOperationException();
     }
@@ -211,7 +217,9 @@ partial class Uia {
         if (op == "select" || op == "toggle" || op == "scroll" || op == "navigate")
             return ControlAction(op,key,expected);
         if (op == "click" || op == "set") {
-            Control(Locate(), key);
+            // Do not request a remote source check for an unusable destination.
+            // Write resolves and checks the target again after commit.
+            WriteTarget(op, key);
             Console.WriteLine("ready");
             if (Console.ReadLine() != "commit") throw new InvalidOperationException();
             Write(op, key, check, expected);
