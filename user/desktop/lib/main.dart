@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+part 'task.dart';
 
 const host = MethodChannel('skydive/panel');
 const ink = Color(0xff232526);
@@ -32,6 +37,7 @@ class Panel extends StatefulWidget {
 }
 
 class _PanelState extends State<Panel> {
+  final task = TaskLink();
   late View page = widget.flags.isOdd ? View.bar : View.keys;
   final draft = TextEditingController();
   final sample = TextEditingController();
@@ -44,6 +50,12 @@ class _PanelState extends State<Panel> {
   @override
   void initState() {
     super.initState();
+    if (widget.flags & 4 != 0) {
+      task.addListener(() {
+        if (mounted) setState(() {});
+      });
+      task.start();
+    }
     host.setMethodCallHandler((call) async {
       if (call.method == 'options') {
         show(View.options);
@@ -57,6 +69,7 @@ class _PanelState extends State<Panel> {
   @override
   void dispose() {
     host.setMethodCallHandler(null);
+    task.dispose();
     draft.dispose();
     sample.dispose();
     focus.dispose();
@@ -64,6 +77,8 @@ class _PanelState extends State<Panel> {
   }
 
   void show(View next) {
+    if (task.busy) return;
+    task.reset();
     focus.unfocus();
     if (page == View.speech) sample.clear();
     setState(() {
@@ -102,6 +117,7 @@ class _PanelState extends State<Panel> {
   }
 
   void dismiss() {
+    if (task.busy) return task.stop();
     if (page == View.options || page == View.send) {
       show(View.bar);
     } else {
@@ -346,25 +362,7 @@ class _PanelState extends State<Panel> {
           ]),
         );
       case View.send:
-        return (
-          Icons.short_text,
-          '指令预览',
-          copied ? '已复制到剪贴板' : '准备交给 DSH',
-          hint.isEmpty ? '本版尚未自动执行。复制后，请在 DSH 中粘贴并确认发送。' : hint,
-          SingleChildScrollView(child: SelectableText(draft.text)),
-          line([
-            link('继续编辑', () => show(View.bar)),
-            action(
-              copied ? '完成' : '复制指令',
-              copied
-                  ? () {
-                      draft.clear();
-                      show(View.bar);
-                    }
-                  : copy,
-            ),
-          ]),
-        );
+        return taskCard();
       default:
         return (
           Icons.tune,
