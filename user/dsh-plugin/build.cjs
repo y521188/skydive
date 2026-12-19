@@ -1,5 +1,5 @@
 const { execFileSync } = require('node:child_process')
-const { copyFileSync, readFileSync, writeFileSync, mkdirSync } = require('node:fs')
+const { copyFileSync, readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } = require('node:fs')
 execFileSync('cargo', ['build', '--locked', '--release', '-p', 'skydive-exec'], { cwd: '../..', stdio: 'inherit' })
 mkdirSync('dist', {recursive: true})
 copyFileSync('../../target/release/skydive-exec.exe', 'dist/skydive-exec.exe')
@@ -36,6 +36,7 @@ execFileSync(join(framework, 'csc.exe'), [
 ], { stdio: 'inherit', windowsHide: true })
 execFileSync(join(framework, 'csc.exe'), [
   '/nologo', '/optimize+', '/out:dist/skydive-uia.exe', '/r:System.Web.Extensions.dll',
+  ...ocrReferences(),
   ...['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase'].map(name =>
     '/r:' + join(framework, 'WPF', name + '.dll')),
   join(__dirname, '../../execution/windows/Uia.cs'),
@@ -45,6 +46,21 @@ execFileSync(join(framework, 'csc.exe'), [
 
 // Test fixture only. Keep it outside the published dist directory.
 mkdirSync('build', { recursive: true })
+function ocrReferences() {
+  const root = join(process.env['ProgramFiles(x86)'], 'Windows Kits/10/UnionMetadata')
+  const sdk = existsSync(root) && readdirSync(root).filter(s=>/^10\.0\.\d+\.0$/.test(s))
+    .sort((a,b)=>b.localeCompare(a,'en',{numeric:true})).map(s=>join(root,s,'Windows.winmd')).find(p=>existsSync(p))
+  if (!sdk) {
+    console.warn('Windows 10 SDK missing: building without region OCR')
+    return []
+  }
+  return ['/define:REGION_OCR', '/r:System.Drawing.dll', '/r:System.Runtime.dll',
+    '/r:System.Runtime.WindowsRuntime.dll','/r:'+sdk,join(__dirname,'../../execution/windows/Region.cs')]
+}
+execFileSync(join(framework, 'csc.exe'), [
+  '/nologo', '/optimize+', '/out:build/printed.exe','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
+  join(__dirname, 'test/Printed.cs'),
+], { stdio: 'inherit', windowsHide: true })
 execFileSync(join(framework, 'csc.exe'), [
   '/nologo', '/optimize+', '/out:build/skydive-test-window.exe', '/r:System.Xaml.dll',
   ...['PresentationCore', 'PresentationFramework', 'WindowsBase'].map(name =>

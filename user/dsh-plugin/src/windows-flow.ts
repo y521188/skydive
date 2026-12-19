@@ -5,9 +5,9 @@ import { createInterface } from 'node:readline'
 import { runFlow, writes, type Command, type NativeAction } from './flow'
 import { shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
-import { selectedBinding, type Selection } from './selection'
+import { selectedBinding, type Selection, type Region } from './selection'
 
-export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean; actions?: NativeAction[] } & (
+export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean; actions?: NativeAction[]; region?:Region } & (
   {pid: number; executable?: never; selection?: never} |
   {executable: string; pid?: never; selection?: never} |
   {selection: Selection; pid?: never; executable?: never})

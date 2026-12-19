@@ -236,6 +236,9 @@ partial class Uia {
             // Prime the parser with constant data only. No desktop access until binding.
             if (args.Length == 1 && args[0] == "--prewarm") json.Deserialize<string[]>("[]");
             var binding = json.Deserialize<string[]>(Console.ReadLine());
+#if REGION_OCR
+            if (binding.Length == 8 && binding[0] == "region") return Recognize(binding);
+#endif
             if (binding.Length == 8 && binding[0] == "selected") binding = SelectBinding(binding);
             if (binding.Length >= 4 && binding[0] == "win32") {
                 if (!(binding.Length == 4 && binding[1] == "pid") &&
