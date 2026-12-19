@@ -26,6 +26,28 @@ test('transfer rules require a single well-formed expected value per pair', () =
   assert.doesNotThrow(()=>register([]))
 })
 
+test('denied group actions never open a helper or consume its standby', async t => {
+  const opened = []
+  t.mock.method(native,'openWindow',scope=>{
+    opened.push(scope.title)
+    return {close(){},async send([op,key]) {
+      if (op==='read' && key==='value') return expected
+      throw Error('not_allowed')
+    }}
+  })
+  const tool = register([rule])
+  const run = (...lines)=>tool.execute({plan:lines.map(v=>JSON.stringify(v)).join('\n')},
+    {agent:{session:{}},signal:AbortSignal.timeout(5000)})
+  const denied = [['read','dst_field'],['wait','dst_field','x'],['watch','dst_other','x'],
+    ['click','dst_value'],['select','src_value'],['toggle','src_value','on']]
+  for (const cmd of denied) await assert.rejects(run(cmd),/0 verified.*adapter/)
+  assert.deepEqual(opened,[])
+  await assert.rejects(run(['read','src_value'],['click','dst_value']),/1 verified.*adapter/)
+  assert.deepEqual(opened,['Source'])
+  await run(['read','dst_value'])
+  assert.deepEqual(opened,['Source','Destination'])
+})
+
 test('check the exact observation for this route before opening a destination', async t => {
   let current = expected
   const opened = []
