@@ -36,7 +36,8 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
       if (id===last && active) active.abort()
       return
     }
-    if (op!=='run' || id<=last || active) return
+    if (op!=='run' || id<=last) return
+    if (active) return send(id,'denied')
     last=id
     if (!agent || !valid() || agent.status!=='idle' || mode==='offline' ||
         typeof text!=='string' || !text.trim() || text.length>8192) return send(id,'denied')
@@ -45,15 +46,23 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
     const callId=randomUUID()
     const controller=active=new AbortController()
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])
-    const notify=()=>{if(!closed) send(id,'stopping')}
+    let interrupted!:()=>void
+    const cancelled=new Promise<undefined>(resolve=>{interrupted=()=>resolve(undefined)})
+    const notify=()=>{interrupted(); if(!closed) send(id,'stopping')}
+    let pending=false
     signal.addEventListener('abort',notify,{once:true})
     try {
       send(id,'running')
       signal.throwIfAborted()
-      const batch=await host.tools.execute({agent,signal,calls:[{
+      const execution=host.tools.execute({agent,signal,calls:[{
         id:callId,type:'tool-call',name:'skydive_flow',arguments:JSON.stringify(args),
       }]})
+      pending=true
+      const release=()=>{ if(active===controller) active=undefined }
+      void execution.then(release,release)
+      const batch=await Promise.race([execution,cancelled])
       if (closed) return
+      if (!batch) return send(id,'unknown')
       const [entry]=batch.results
       if (!valid() || signal.aborted || batch.results.length!==1 || entry.callId!==callId ||
           entry.result.isError!==false || typeof entry.result.value!=='string') return send(id,'unknown')
@@ -63,7 +72,7 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
       if (!closed) send(id,'unknown')
     } finally {
       signal.removeEventListener('abort',notify)
-      active=undefined
+      if (!pending) active=undefined
     }
   }
   return {receive,close,session,agent,mode}

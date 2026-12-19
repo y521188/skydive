@@ -63,3 +63,16 @@ test('wrong call id, failed wait and stopped planner cannot prove success',async
     assert.equal(events.at(-1).state,state)
   }
 })
+test('unresponsive host is quarantined without blocking the cancellation receipt',async()=>{
+  const {events,requests,run,bridge}=setup()
+  const task=run('读取 state')
+  await bridge.receive({v:1,op:'stop',id:1})
+  await task
+  assert.equal(events.at(-1).state,'unknown')
+  await run('读取 state',2)
+  assert.equal(events.at(-1).state,'denied')
+  assert.equal(requests.length,1)
+  requests[0].finish(read)
+  await Promise.resolve()
+  assert.ok(!events.some(e=>e.state==='verified'))
+})
