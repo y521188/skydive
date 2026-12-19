@@ -61,7 +61,11 @@ window.__ModuleLoader__.load({
                 if(selected()!==selectedId) return detach()
                 try {
                   const pong=await ctx.connection.rpc.call('/skydive-panel','renew',ticket,AbortSignal.timeout(1800))
-                  if(!pong.ok && generation===attempt) detach()
+                  if(generation!==attempt) return
+                  if(!pong.ok || selected()!==selectedId) return detach()
+                  if(typeof pong.value==='string') {
+                    await ctx.connection.rpc.call('/skydive-panel','confirm',pong.value,AbortSignal.timeout(1800))
+                  }
                 } catch { if(generation===attempt) detach() }
               },900)
             }

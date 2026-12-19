@@ -26,7 +26,9 @@ export function apply(ctx:Host) {
   })
   ctx.connection.rpc.handle('/skydive-panel',async(method,data,signal,peer)=>{
     if (peer?.principal?.kind!=='owner'||signal.aborted||process.platform!=='win32') return denied
-    if(method==='renew' && typeof data==='string') return current?.clientLease.renew(data)?ok:denied
+    if(method==='renew' && typeof data==='string') return current?.clientLease.renew(data)?
+      {ok:true,value:current.clientLease.challenge}:denied
+    if(method==='confirm' && typeof data==='string') return current?.clientLease.confirm(data)?ok:denied
     if(method==='detach' && data===current?.clientLease.id && current) { clear(); return ok }
     if(method!=='show' || (data!==true && (typeof data!=='string'||!/^[-A-Za-z0-9_.:]{1,160}$/.test(data)))) return denied
     if(current && current.task.session!==data) clear()
