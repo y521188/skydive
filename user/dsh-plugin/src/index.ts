@@ -5,6 +5,7 @@ import { registerFlow, type FlowHost, type Target } from './flow-tool'
 import { execute } from './engine'
 import { resolveSite, type SearchTarget } from './controls'
 import { SearchPage, withPage } from './page'
+import type { WindowsGoal } from './observed'
 
 export const name = 'skydive-search'
 export const inject = ['tools']
@@ -52,10 +53,13 @@ export function searchTool(target?: SearchTarget, host?: EdgeHost) {
 }
 
 type SearchConfig = { site?: SearchTarget; reuse?: boolean; prewarm?: boolean }
-type FlowConfig = { flow?: Target; streamPlan?: boolean; stopKey?: boolean; prewarmWindows?: boolean }
+type FlowConfig = { flow?: Target; streamPlan?: boolean; stopKey?: boolean; prewarmWindows?: boolean; windowsGoal?: WindowsGoal }
 export function apply(ctx: Host & FlowHost, config: SearchConfig & FlowConfig = {}) {
   const host = registerSearch(ctx, config)
-  if (config.flow !== undefined) registerFlow(ctx, config.flow, host, config.streamPlan === true,
+  if (config.windowsGoal !== undefined &&
+      (!config.windowsGoal || typeof config.windowsGoal!=='object' || !config.flow || config.streamPlan))
+    throw Error('invalid_goal')
+  if (config.flow !== undefined) registerFlow(ctx, config.flow, host, config.windowsGoal ?? (config.streamPlan === true),
     config.stopKey === true, config.prewarmWindows === true)
 }
 

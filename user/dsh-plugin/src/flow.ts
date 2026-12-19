@@ -81,7 +81,8 @@ function scheduler(signal: AbortSignal) {
 }
 
 // The producer and adapter must honor the same abort signal. Never replay a failed prefix.
-export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch, signal: AbortSignal,
+type Input = AsyncIterable<string> & { verified?(command:Command,value:string):void }
+export async function runFlow(chunks: Input, dispatch: Dispatch, signal: AbortSignal,
                               validate?: (command: Command) => void) {
   signal.throwIfAborted()
   const engine = scheduler(signal)
@@ -107,6 +108,7 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
         readyMs: ready - start, dispatchedMs: sent - start, verifiedMs: performance.now() - start })
       pendingWrite = false
       phase = 'input'
+      chunks.verified?.(command,value)
     }
     signal.throwIfAborted()
     if (!results.length) throw Error('empty_flow')

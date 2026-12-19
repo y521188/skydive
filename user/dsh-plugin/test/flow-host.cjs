@@ -13,6 +13,10 @@ const profile = JSON.parse(execFileSync(process.execPath, [join(plugin,'profile.
 const insert = profile.at(-1).insert
 function run(flow, permission) {
   insert[0].config = {flow, streamPlan:process.argv.includes('--stream')}
+  if (process.argv.includes('--observed')) {
+    const observe=flow.kind==='group'?['src_state','dst_state']:['state']
+    insert[0].config.windowsGoal={observe}
+  }
   insert.push({ id:'offline', name:join(__dirname,'flow-model.cjs').replaceAll('\\','/') })
   const file = join(home,'flow.yml')
   writeFileSync(file, JSON.stringify([{id:'agent-default-model',config:{provider:'offline',model:'offline'}},
@@ -23,9 +27,10 @@ function run(flow, permission) {
     timeout:45000, encoding:'utf8',
   })
   assert.equal(result.status, 0, result.stderr)
-  const marker = process.argv.includes('--calculator') ? 'verified-calculator' : 'verified-A42'
+  const marker = process.argv.includes('--observed') ? 'verified-observed' :
+    process.argv.includes('--calculator') ? 'verified-calculator' : 'verified-A42'
   assert.ok(result.stdout.includes(marker))
-  console.log('PASS: offline DSH flow ' + marker)
+  console.log('PASS: offline DSH flow ' + marker + (process.argv.includes('--observed')?' with observed planner':''))
 }
 
 async function group() {
