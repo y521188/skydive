@@ -1,3 +1,4 @@
+import {lease} from './lease.js'
 import {connect, type Socket} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {spawn} from 'node:child_process'
@@ -11,6 +12,8 @@ export function link(ctx:Host,session:string) {
   const token=randomBytes(32).toString('hex')
   let socket:Socket|undefined, closed=false, connected=false
   let timer:NodeJS.Timeout|undefined
+  const clientLease=lease(close)
+  let waiting=0, highest=0
   const task=bind(ctx,session,send)
   function send(event:object) {
     if (!closed && connected) socket?.write(JSON.stringify(event)+'\n')
@@ -19,6 +22,7 @@ export function link(ctx:Host,session:string) {
     if (closed) return
     closed=true
     clearTimeout(timer)
+    clientLease.close()
     task.close()
     socket?.destroy()
   }
@@ -56,11 +60,28 @@ export function link(ctx:Host,session:string) {
           send({v:1,id:0,state:task.mode,detail:session.slice(-12)})
           continue
         }
-        try { void task.receive(JSON.parse(line)).catch(close) }
+        try {
+          const msg=JSON.parse(line)
+          if(msg.v!==1 || !Number.isSafeInteger(msg.id) || msg.id<1) return close()
+          if(msg.op==='stop' && msg.id===waiting){
+            clientLease.drop()
+            waiting=0
+            send({v:1,id:msg.id,state:'denied',detail:''})
+          } else if(msg.op==='stop'){
+            void task.receive(msg).catch(close)
+          } else if(msg.op==='run' && msg.id>highest) {
+            highest=msg.id
+            if(!clientLease.defer(()=>{
+              waiting=0
+              void task.receive(msg).catch(close)
+            })) return close()
+            waiting=msg.id
+          }
+        }
         catch { return close() }
       }
     })
   }
   child.once('spawn',attempt)
-  return {close,child,task}
+  return {close,child,task,clientLease}
 }

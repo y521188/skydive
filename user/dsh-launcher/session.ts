@@ -18,7 +18,7 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
   const field = tool?.parameters?.required?.[0]
   const mode = field==='goal' ? 'goal' : field==='plan' ? 'plan' : 'offline'
   const model = JSON.stringify(agent?.model?.current())
-  let last=0, closed=false
+  let last=0, activeId=0, closed=false
   let active:AbortController|undefined
   const send=(id:number,state:string,detail='')=>emit({v:1,id,state,detail})
   function valid() {
@@ -33,12 +33,13 @@ export function bind(host:Host, session:string, emit:(event:Event)=>void) {
     const {id,op,text}=request
     if (closed || request.v!==1 || !Number.isSafeInteger(id) || id<1) return
     if (op==='stop') {
-      if (id===last && active) active.abort()
+      if (id===activeId && active) active.abort()
       return
     }
     if (op!=='run' || id<=last) return
-    if (active) return send(id,'denied')
     last=id
+    if (active) return send(id,'denied')
+    activeId=id
     if (!agent || !valid() || agent.status!=='idle' || mode==='offline' ||
         typeof text!=='string' || !text.trim() || text.length>8192) return send(id,'denied')
     const args = argumentsFor(mode,text)
