@@ -30,6 +30,8 @@ class TestWindow {
         Add(panel, topic, "topic");
         Add(panel, save, "save");
         Add(panel, state, "state");
+        if (Array.IndexOf(args,"-ReadOnlyField") >= 0)
+            Add(panel, new TextBox { Text = "fixed", IsReadOnly = true }, "locked");
         if (Array.IndexOf(args,"-Grid") >= 0 || Array.IndexOf(args,"-Overflow") >= 0) {
             var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8 };
             panel.Children.Add(grid);

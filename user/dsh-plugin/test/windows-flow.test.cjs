@@ -56,6 +56,30 @@ test('missing or incompatible controls never signal ready for set or click', asy
   } finally { valid.close() }
 })
 
+test('read-only edit can be read but never requests a commit', async t => {
+  const signal = AbortSignal.timeout(20000)
+  const title = 'Skydive read-only ' + process.pid
+  const app = spawnWindow(title,'-ReadOnlyField')
+  t.after(() => app.kill())
+  assert.equal((await once(app.stdout,'data',{signal}))[0].toString().trim(),'ready')
+  const scope = {kind:'windows', pid:app.pid, title, nativeTitle:true,
+    set:['locked','topic'], read:['locked','state'], click:[{key:'save',check:'state',equals:'saved A42'}]}
+  const ready = t.mock.fn()
+  const session = openWindow(scope,signal)
+  try {
+    assert.equal(await session.send(['read','locked']),'fixed')
+    await assert.rejects(session.send(['set','locked','A42'],ready),/uia_unavailable/)
+  } finally { session.close() }
+  const verify = openWindow(scope,signal)
+  try {
+    assert.equal(await verify.send(['read','locked']),'fixed')
+    assert.equal(await verify.send(['read','state']),'pending')
+    assert.equal(ready.mock.callCount(),0)
+    assert.equal(await verify.send(['set','topic','A42']),'A42')
+    assert.equal(await verify.send(['click','save']),'saved A42')
+  } finally { verify.close() }
+})
+
 test('click rechecks the second edit even if it changes after ready', async t => {
   const signal = AbortSignal.timeout(20000)
   const app = spawnWindow('-SecondField')
