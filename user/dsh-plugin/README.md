@@ -137,6 +137,16 @@ dsh headless --patch $patch --permission-mode read-only -
 
 在 windows 配置中用 `"executable":"C:\\Apps\\Example.exe"` 替换 pid，保留准确的 title。两者不能同时配置。使用本机绝对路径，匹配多个窗口时停止。给 skydive_flow 传入 `{"plan":"DISCOVER"}` 可获得控件 ID、类型、名称，不包含 ValuePattern 输入值。名称可能含有私密内容，只有可信测试窗口才启用。最多遍历 128 个节点，跳过密码、不可见、缺少标识和受属窗口的控件。结果仅作参考，操作仍须配置 read、set 和 click 授权。
 
+### 可选原生标题定位
+
+当无关窗口卡顿拖慢桌面搜索时，可在可信标准桌面窗口的配置中增加 `"nativeTitle":true`。适用于单窗或 group 下的单个窗口，默认关闭。用稳定的系统标题和程序路径或 PID 绑定。例如只读配置如下。
+
+```json
+{"kind":"windows","nativeTitle":true,"title":"Example","executable":"C:\\Apps\\Example.exe","read":["state"],"set":[],"click":[]}
+```
+
+插件在本机短暂读取顶层窗口标题，不记录或上传枚举内容。同一系统标题必须唯一，即使其他进程同名也会停止。目标的 UIA 名称必须和系统标题一致。应用自身卡顿仍会延迟操作。不要用于系统框架托管的窗口或不可逆操作。核验失败时不会自动切换定位方式。删除该选项并重启隔离会话可恢复默认行为。
+
 ### Windows 全局停止键
 
 在 flow 同级显式设置 `stopKey: true` 后，执行 skydive_flow 时可按 Ctrl + Alt + F9 取消本次调用。热键被占用时工具拒绝启动，结束后释放。不会记录按键内容。已派发的操作可能生效，热键不终止整个 DSH 对话，不影响其他工具。移除选项后仍可使用 DSH 停止。

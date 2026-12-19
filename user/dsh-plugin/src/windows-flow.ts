@@ -6,7 +6,7 @@ import { runFlow, type Command } from './flow'
 import { shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
 
-export type WindowsFlow = Scope & { kind: 'windows'; title: string } &
+export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean } &
   ({pid: number; executable?: never} | {executable: string; pid?: never})
 
 export async function windowsFlow(scope: WindowsFlow, chunks: AsyncIterable<string> | null, signal: AbortSignal, checkWrite?: () => void) {
@@ -36,7 +36,11 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
   }
   const binding = scope.executable ? [scope.executable, scope.title, discover ? 'discover' : 'run'] :
     [String(scope.pid), scope.title]
-  child.stdin.write(JSON.stringify(binding) + '\n')
+  // An older helper must reject the opt-in binding instead of silently
+  // interpreting it as an ordinary PID or executable binding.
+  const request = scope.nativeTitle === true ?
+    ['win32', scope.executable ? 'exe' : 'pid', ...binding] : binding
+  child.stdin.write(JSON.stringify(request) + '\n')
   return {
     receive,
     close: state.close,
