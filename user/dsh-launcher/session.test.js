@@ -2,8 +2,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {bind} from './dist/session.js'
 
-function setup(mode='plan') {
-  const agent={status:'idle',session:{id:'s'}}
+function setup(mode='plan',selection={provider:'offline',model:'offline'}) {
+  const agent={status:'idle',session:{id:'s'},model:{current:()=>selection}}
   const tool={parameters:{required:[mode]}}
   const events=[],requests=[]
   const bridge=bind({agents:{get:()=>agent},tools:{get:()=>tool,execute(batch){
@@ -86,4 +86,28 @@ test('busy rejection consumes the id but does not steal stop from the active tas
   await first
   await run('读取 state',2)
   assert.equal(requests.length,1)
+})
+test('no selected model never dispatches a goal',async()=>{
+  const {run,bridge,requests}=setup('goal',{})
+  assert.equal(bridge.mode,'needsModel')
+  await run('测试')
+  assert.equal(requests.length,0)
+})
+test('planner deduplicates identical reads without hiding subsequent changes',async()=>{
+  const {run,requests,events}=setup('goal')
+  const task=run('保存')
+  const step=value=>({op:'read',key:'state',value})
+  requests[0].finish({steps:[step('pending'),step('pending'),{op:'click',key:'save',value:'saved'},step('saved'),step('pending')]})
+  await task
+  assert.equal(events.at(-1).state,'unverified')
+  assert.equal(events.at(-1).detail,'state · pending\nsave · saved\nstate · saved\nstate · pending')
+})
+test('bad OCR and discovery responses are not accepted as observations',async()=>{
+  for(const cmd of ['识别区域','查看控件']){
+    const {run,requests,events}=setup()
+    const task=run(cmd)
+    requests[0].finish({})
+    await task
+    assert.equal(events.at(-1).state,'unknown')
+  }
 })
