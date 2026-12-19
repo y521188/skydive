@@ -139,9 +139,14 @@ test('user-selected window exposes only temporary references and checks identity
   await assert.rejects(selected.execute({plan},{signal}),/denied/)
   const run=plan=>selected.execute({plan},{agent:{session:{}},signal})
   await assert.rejects(run('["set","topic","bad"]'),/0 verified/)
+  // Retain the old reference as if the result control vanished after setup.
+  const missing=structuredClone(allowed)
+  missing.selection.controls.find(row=>row[0]==='state')[0]='noSuchControl'
+  await assert.rejects(windowsFlow(missing,[JSON.stringify(['click',save])+'\n'],signal),/0 verified/)
+  const raw={kind:'windows',pid:app.pid,title:scope.title,read:['state'],set:[],click:[]}
+  assert.equal((await windowsFlow(raw,['["read","state"]\n'],signal))[0].value,'pending')
   const result=JSON.parse(await run(plan))
   assert.deepEqual(result.steps.map(s=>s.value),['A42','saved A42','saved A42'])
-  const raw={kind:'windows',pid:app.pid,title:scope.title,read:['state'],set:[],click:[]}
   assert.equal((await windowsFlow(raw,['["read","state"]\n'],signal))[0].value,'saved A42')
   const changed=structuredClone(scope)
   changed.selection.controls.find(row=>row[0]==='save')[2]='Publish'

@@ -168,7 +168,8 @@ partial class Uia {
         var text = hasValue ? ((ValuePattern)value).Current.Value : el.Current.Name;
         // Character Map's RichEdit provider includes the final paragraph marker.
         // Strip exactly one CR here, never trim user input or other providers.
-        if (id == "104" && el.Current.ClassName == "RICHEDIT50W" && text != null &&
+        var originalId = refs == null ? id : refs[id][0];
+        if (originalId == "104" && el.Current.ClassName == "RICHEDIT50W" && text != null &&
             text.EndsWith("\r", StringComparison.Ordinal)) {
             using (var proc = Process.GetProcessById(pid)) {
                 if (String.Equals(proc.MainModule.FileName, System.IO.Path.Combine(
@@ -185,7 +186,8 @@ partial class Uia {
             // Share only the root of this read-only pass. Resolve each control
             // afresh, then recheck the unique window before locating the button.
             var root = Locate();
-            if (Read(root, check) == expected) throw new InvalidOperationException();
+            var prior = Read(root, check);
+            if (prior == expected || (refs != null && prior == null)) throw new InvalidOperationException();
             foreach (var input in inputs) {
                 var current = Read(root, input.Key, true);
                 if (current == null) throw new InvalidOperationException();
