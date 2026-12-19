@@ -218,7 +218,7 @@ dsh headless --patch $patch --permission-mode read-only '只调用一次 skydive
 - `等待 E3 「完成」` 等待完全相等，`观察 E3 「处理中」` 等待变成不同的文字。
 - 选中、勾选、取消勾选、向上滚动、向下滚动、向左滚动、向右滚动、向上翻页、向下翻页、滚到顶部、滚到底部等动词后加空格和控件编号，需要有对应的 actions 许可。
 
-带写入授权的配置执行计划时还需显式使用 `--permission-mode workspace-write`。只接受这两种权限参数，不复用旧会话。返回经过核对的工具原文。提示 local_flow_unconfirmed 时先核实是否已执行，禁止重试。退出时去掉补丁即可恢复原模式。开发者可在源码插件目录执行 `node test/direct-host.cjs "$exe" . --bare` 做隔离宿主验证。
+带写入授权的配置执行计划时还需显式使用 `--permission-mode workspace-write`。只接受这两种权限参数，不复用旧会话。返回经过核对的工具原文。local_flow_rejected、cancelled、timeout、unconfirmed 分别表示拒绝、取消、超时和未确认。write_unknown 表示写入可能已生效，no_pending_write 也不会撤销之前的操作，请先核实目标，禁止重试。退出时去掉补丁即可恢复原模式。开发者可在源码插件目录执行 `node test/direct-host.cjs "$exe" . --bare` 做隔离宿主验证。
 
 ## 本地先搜
 

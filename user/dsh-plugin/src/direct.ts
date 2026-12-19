@@ -41,11 +41,25 @@ export function localPlan(task: string, flow: WindowsFlow) {
       if (seen.has(cmd[1])) throw Error('duplicate_write')
       seen.add(cmd[1])
     }
-    return JSON.stringify(cmd)
+    const encoded = JSON.stringify(cmd)
+    if (Buffer.byteLength(encoded)>4096) throw Error('invalid_command')
+    return encoded
   }).join('\n')
 }
 
 type Agent = {session:{id:string};whenIdle():Promise<void>}
+
+class LocalFault extends Error {}
+function fault(signal:AbortSignal, dispatched:boolean, error?:unknown) {
+  const message = error instanceof Error ? error.message : ''
+  const flow = /^flow_(rejected|cancelled|timeout): (\d+) verified, (no_pending_write|write_unknown): do not retry \[(input|validation|adapter)\]$/.exec(message)
+  if (flow) return new LocalFault('local_flow_'+flow[1]+': '+flow[3]+', '+flow[2]+' verified')
+  if (message==='native_write_denied' || message==='stop_key_unavailable: do not retry') dispatched=false
+  const kind = signal.aborted ? (signal.reason?.name==='TimeoutError' ? 'timeout' : 'cancelled') :
+    dispatched ? 'unconfirmed' : 'rejected'
+  return new LocalFault('local_flow_'+kind+': '+(dispatched?'write_unknown':'no_pending_write'))
+}
+
 type Startup = {task?:string;permissionMode?:string;sessionId?:string;approvalPolicy?:string;additionalWritableRoots?:string[]}
 type Context = {
   headlessStartup: Startup
@@ -59,16 +73,23 @@ type Context = {
 export function directGate(ctx: Context, scope: WindowsFlow, stopKey: boolean, plan: string) {
   const id = randomUUID()
   let owner: Agent | undefined, active: AbortSignal | undefined, used = false, raw: string | undefined
+  let failure: LocalFault | undefined
   registerFlow({
     effect: setup => ctx.effect(setup),
     get: key => ctx.get(key),
     tools:{register(tool) {
       ctx.tools.register({...tool,async execute(args,call: Parameters<typeof tool.execute>[1] & {callId?:string}) {
         if (!owner || !active || call.agent!==owner || call.callId!==id || args.plan!==plan || used) throw Error('denied')
-        used = true
         active.throwIfAborted()
-        raw = await tool.execute(args,{...call,agent:owner,signal:AbortSignal.any([call.signal,active])})
-        return raw
+        used = true
+        const signal=AbortSignal.any([call.signal,active])
+        try {
+          raw = await tool.execute(args,{...call,agent:owner,signal})
+          return raw
+        } catch (error) {
+          failure=fault(signal,true,error)
+          throw failure
+        }
       }})
     }},
   },scope,undefined,false,stopKey)
@@ -86,6 +107,8 @@ export function directGate(ctx: Context, scope: WindowsFlow, stopKey: boolean, p
       if (!raw || batch.results.length!==1 || entry.callId!==id || entry.result.isError!==false ||
           entry.result.value!==raw) throw Error('unconfirmed')
       return raw
+    } catch {
+      throw failure ?? fault(signal,used)
     } finally { owner=undefined; active=undefined; used=true }
   }
 }
@@ -105,15 +128,19 @@ async function serve(ctx:Context, run:ReturnType<typeof directGate>, signal:Abor
     await handle.agent.whenIdle()
     ctx.permissionPresets.set(handle.agent.session,mode)
     return await run(handle.agent,signal)
-  } finally { await handle.dispose() }
+  } finally {
+    try { await handle.dispose() } catch { throw fault(signal,true) }
+  }
 }
 
 export function apply(ctx:Context, config:{flow:WindowsFlow;stopKey?:boolean}) {
   const exit = ctx.get('appExit')
   const stop = new AbortController()
   const cancel = () => stop.abort()
-  const fail = () => {
-    process.stderr.write('local_flow_unconfirmed: check target, do not retry\n')
+  const signal = AbortSignal.any([stop.signal,AbortSignal.timeout(30000)])
+  const fail = (error?: unknown) => {
+    const info = error instanceof LocalFault ? error : fault(signal,false)
+    process.stderr.write(info.message+'; check target, do not retry\n')
     exit(1)
   }
   const {task,permissionMode,sessionId,approvalPolicy,additionalWritableRoots} = ctx.headlessStartup
@@ -125,7 +152,7 @@ export function apply(ctx:Context, config:{flow:WindowsFlow;stopKey?:boolean}) {
     gate = directGate(ctx,config.flow,config.stopKey===true,plan)
   } catch { return fail() }
   process.once('SIGINT',cancel)
-  const run = serve(ctx,gate,AbortSignal.any([stop.signal,AbortSignal.timeout(30000)]),permissionMode!)
+  const run = serve(ctx,gate,signal,permissionMode!)
   ctx.effect(()=>async()=>{ cancel(); process.off('SIGINT',cancel); await run.catch(()=>{}) })
   void run.then(text=>{
     process.stdout.write(text+'\n')
