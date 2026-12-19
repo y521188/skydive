@@ -111,21 +111,30 @@ partial class Uia {
     static void Discover() {
         if (refs != null) { DescribeSelection(); return; }
         var walker = TreeWalker.ControlViewWalker;
+        // Fetch only screening flags with the current node. Never prefetch
+        // names, values or identifiers for an excluded node or its children.
+        var request = new CacheRequest { TreeScope = TreeScope.Element };
+        request.Add(AutomationElement.ProcessIdProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        request.Add(AutomationElement.IsPasswordProperty);
+        request.Add(AutomationElement.IsOffscreenProperty);
         var queue = new Queue<AutomationElement>();
         queue.Enqueue(window);
         var controls = new List<object>();
         int remaining = 128;
         while (queue.Count > 0 && remaining > 0) {
             var parent = queue.Dequeue();
-            for (var el = walker.GetFirstChild(parent); el != null && remaining > 0; el = walker.GetNextSibling(el)) {
+            for (var el = walker.GetFirstChild(parent, request); el != null;
+                 el = remaining > 0 ? walker.GetNextSibling(el, request) : null) {
                 remaining--;
-                var info = el.Current;
+                var info = el.Cached;
                 if (info.ProcessId != pid || info.ControlType == ControlType.Window ||
                     info.ControlType == ControlType.TitleBar || info.IsPassword || info.IsOffscreen) continue;
                 queue.Enqueue(el);
-                var id = info.AutomationId;
-                var name = info.Name;
-                if (String.IsNullOrEmpty(id) || id.Length > 48 || name.Length > 160) continue;
+                var id = el.Current.AutomationId;
+                if (String.IsNullOrEmpty(id) || id.Length > 48) continue;
+                var name = el.Current.Name;
+                if (name.Length > 160) continue;
                 controls.Add(new { id, name, type = info.ControlType.ProgrammaticName });
             }
         }
@@ -181,6 +190,17 @@ partial class Uia {
         return text;
     }
 
+    static object WritePattern(string op, string key) {
+        var el = Active(key);
+        if (op == "click" && el.Current.ControlType == ControlType.Button)
+            return (InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern);
+        if (op == "set" && el.Current.ControlType == ControlType.Edit) {
+            var value = (ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern);
+            if (!value.Current.IsReadOnly) return value;
+        }
+        throw new InvalidOperationException();
+    }
+
     static void Write(string op, string key, string check, string expected) {
         if (op == "click") {
             // Share only the root of this read-only pass. Resolve each control
@@ -194,12 +214,11 @@ partial class Uia {
                 if (current != input.Value) throw new InputChangedException();
             }
         }
-        var el = Control(Locate(), key);
-        if (el == null || !el.Current.IsEnabled) throw new InvalidOperationException();
-        if (op == "click" && el.Current.ControlType == ControlType.Button) {
-            ((InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-        } else if (op == "set" && el.Current.ControlType == ControlType.Edit) {
-            ((ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern)).SetValue(expected);
+        var pattern = WritePattern(op, key);
+        if (op == "click") {
+            ((InvokePattern)pattern).Invoke();
+        } else if (op == "set") {
+            ((ValuePattern)pattern).SetValue(expected);
         } else throw new InvalidOperationException();
     }
 
@@ -211,7 +230,9 @@ partial class Uia {
         if (op == "select" || op == "toggle" || op == "scroll" || op == "navigate")
             return ControlAction(op,key,expected);
         if (op == "click" || op == "set") {
-            Control(Locate(), key);
+            // Do not request a remote source check for an unusable destination.
+            // Write resolves and checks the target again after commit.
+            WritePattern(op, key);
             Console.WriteLine("ready");
             if (Console.ReadLine() != "commit") throw new InvalidOperationException();
             Write(op, key, check, expected);

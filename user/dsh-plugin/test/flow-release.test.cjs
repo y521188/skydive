@@ -2,6 +2,137 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const cp = require('node:child_process')
 const { runFlow } = require('../dist/flow')
+const { PassThrough } = require('node:stream')
+const { WindowStandby, openWindow } = require('../dist/windows-flow')
+
+function fakeHelper(t) {
+  const child=Object.assign(new cp.ChildProcess(),{
+    pid:42,stdin:new PassThrough(),stdout:new PassThrough(),
+  })
+  child.kill=t.mock.fn(()=>true)
+  child.stdin.once('finish',()=>{
+    child.stdout.end()
+    setImmediate(()=>child.emit('close',1,null))
+  })
+  t.mock.method(cp,'spawn',()=>child)
+  return child
+}
+
+for (const mode of ['emit','destroy']) {
+  const failOutput = child => mode==='emit' ? child.stdout.emit('error',Error('pipe')) :
+    child.stdout.destroy(Error('pipe'))
+
+  test('output failure retires an unbound standby: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const standby=new WindowStandby()
+    try {
+      standby.prepare()
+      failOutput(child)
+      assert.equal(standby.take(),undefined)
+      assert.equal(child.stdin.writableEnded,true)
+      assert.equal(child.kill.mock.callCount(),1)
+    } finally { await standby.dispose() }
+  })
+
+  test('a broken output after ready prevents the pending commit: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const sent=[]
+    child.stdin.on('data',b=>sent.push(String(b)))
+    const session=openWindow({kind:'windows',pid:42,title:'test',set:['field'],read:[],click:[]},
+      AbortSignal.timeout(3000))
+    try {
+      const pending=session.send(['set','field','sample'],async()=>{
+        failOutput(child)
+      })
+      child.stdout.write('ready\n')
+      await assert.rejects(pending,/uia_unavailable/)
+      assert.ok(!sent.includes('commit\n'))
+      assert.equal(child.stdin.writableEnded,true)
+    } finally { session.close() }
+  })
+
+  test('a failed scheduler cannot authorize a queued reply: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const dispatch=t.mock.fn()
+    child.stdin.once('data',line=>{
+      child.stdout.write(line)
+      failOutput(child)
+    })
+    await assert.rejects(runFlow(['["click","save"]\n'],dispatch,AbortSignal.timeout(3000)),
+      /0 verified, no_pending_write: do not retry \[validation\]/)
+    assert.equal(dispatch.mock.callCount(),0)
+  })
+}
+
+test('broken hotkey output invalidates a queued ready line',async t=>{
+  const child=fakeHelper(t)
+  const stop=new AbortController()
+  const pending=require('../dist/stop-key').acquireStopKey(stop,stop.signal)
+  child.stdout.write('ready\n')
+  child.stdout.destroy(Error('pipe'))
+  await assert.rejects(pending,/stop_key_unavailable/)
+  assert.equal(stop.signal.aborted,true)
+  assert.equal(child.stdin.writableEnded,true)
+})
+
+test('hotkey output failure cancels a running task',async t=>{
+  const child=fakeHelper(t)
+  const stop=new AbortController()
+  const pending=require('../dist/stop-key').acquireStopKey(stop,stop.signal)
+  child.stdout.write('ready\n')
+  const release=await pending
+  try {
+    child.stdout.emit('error',Error('pipe'))
+    assert.equal(stop.signal.aborted,true)
+  } finally { await release() }
+})
+
+test('hotkey output failure during release cannot confirm clean shutdown',async t=>{
+  const child=fakeHelper(t)
+  const stop=new AbortController()
+  const pending=require('../dist/stop-key').acquireStopKey(stop,stop.signal)
+  child.stdout.write('ready\n')
+  const release=await pending
+  child.stdin.prependOnceListener('finish',()=>child.stdout.emit('error',Error('pipe')))
+  await release()
+  assert.equal(stop.signal.aborted,true)
+})
+
+test('scheduler output failure before authorization prevents dispatch',async t=>{
+  const child=fakeHelper(t)
+  const dispatch=t.mock.fn()
+  child.stdin.once('data',()=>child.stdout.emit('error',Error('pipe')))
+  await assert.rejects(runFlow(['["click","save"]\n'],dispatch,AbortSignal.timeout(3000)),
+    /0 verified, no_pending_write: do not retry \[validation\]/)
+  assert.equal(dispatch.mock.callCount(),0)
+  assert.equal(child.stdin.writableEnded,true)
+  assert.doesNotThrow(()=>child.stdout.emit('error',Error('late pipe')))
+})
+
+for (const plan of ['DISCOVER','["read","state"]','["set","topic","value"]']) {
+  test('cancel during hotkey cleanup suppresses late success but keeps adapter failures: '+plan,async t=>{
+    const flow={kind:'windows',executable:'C:\\Demo.exe',title:'test',read:['state'],set:['topic'],click:[]}
+    let tool
+    require('../dist').apply({get:()=>({current:()=> 'workspace-write'}),
+      tools:{register(value){if(value.name==='skydive_flow') tool=value}}},{flow,stopKey:true,reuse:false})
+    const cancel=new AbortController()
+    const release=t.mock.fn(async()=>{await Promise.resolve();cancel.abort()})
+    t.mock.method(require('../dist/stop-key'),'acquireStopKey',async()=>release)
+    const adapter=t.mock.method(require('../dist/windows-flow'),'windowsFlow',async()=>{
+      if (plan.startsWith('["set"')) throw Error('flow_rejected: 0 verified, write_unknown: do not retry [adapter]')
+      return {value:'late'}
+    })
+    const run=signal=>tool.execute({plan},{signal,agent:{session:{}}})
+    const failure=/write_unknown: do not retry/
+    const write=plan.startsWith('["set"')
+    await assert.rejects(run(cancel.signal),write ? failure : /flow_aborted: do not retry/)
+    assert.equal(adapter.mock.callCount(),1)
+    assert.equal(release.mock.callCount(),1)
+    if (write) return
+    assert.match(await run(new AbortController().signal),/late/)
+    assert.equal(release.mock.callCount(),2)
+  })
+}
 
 test('late spawn errors without stdio never dispatch, retry or escape to the host',async t=>{
   let attempts=0, dispatched=0

@@ -54,6 +54,61 @@ test('a single local dispatch is bound to the host person, plan, call id, signal
   assert.equal(count,3)
 })
 
+for(const mode of ['success','interrupt','unload','timeout','failure']) {
+  test('local result after session disposal: '+mode,async t=>{
+    const effects=[],out=[],err=[]
+    const exit=Promise.withResolvers()
+    const timer=new AbortController()
+    t.mock.method(AbortSignal,'timeout',()=>timer.signal)
+    t.mock.method(require('node:module'),'createRequire',()=>()=>({installModelSelection(){}}))
+    const adapter=t.mock.method(native,'windowsFlow',async()=>{
+      if(mode==='failure') throw Error('flow_rejected: 1 verified, write_unknown: do not retry [adapter]')
+      return [{value:'A42'}]
+    })
+    let registered,interrupt
+    const ctx={
+      headlessStartup:{task:'填写 E1 「A42」',permissionMode:'workspace-write'},
+      get:key=>key==='appExit'?exit.resolve:key==='loader'?{async await(){}}:{current:()=> 'workspace-write'},
+      permissionPresets:{set(){}},
+      effect(setup){effects.push(setup())},
+      tools:{
+        register(tool){registered=tool},
+        async execute({agent,signal,calls:[call]}){
+          const value=await registered.execute(JSON.parse(call.arguments),{agent,signal,callId:call.id})
+          return {results:[{callId:call.id,result:{isError:false,value}}]}
+        },
+      },
+      agents:{async create(){return {
+        agent:{session:{},async whenIdle(){}},
+        async dispose(){
+          if(mode==='interrupt'||mode==='failure') interrupt()
+          if(mode==='unload') void effects.at(-1)()
+          if(mode==='timeout') timer.abort(new DOMException('timeout','TimeoutError'))
+        },
+      }}},
+    }
+    const stdout=t.mock.method(process.stdout,'write',text=>{out.push(text);return true})
+    const stderr=t.mock.method(process.stderr,'write',text=>{err.push(text);return true})
+    const existing=process.listeners('SIGINT')
+    let code
+    try {
+      require('../dist/direct').apply(ctx,{flow:scope})
+      interrupt=process.listeners('SIGINT').find(f=>!existing.includes(f))
+      code=await exit.promise
+    } finally {
+      stdout.mock.restore()
+      stderr.mock.restore()
+      for(const dispose of effects.reverse()) await dispose()
+    }
+    assert.equal(adapter.mock.callCount(),1)
+    assert.equal(code,mode==='success'?0:1)
+    assert.deepEqual(out,mode==='success'?['{"steps":[{"value":"A42"}]}\n']:[])
+    const reason=mode==='failure'?'rejected: write_unknown, 1 verified':
+      mode==='timeout'?'timeout: write_unknown':'cancelled: write_unknown'
+    assert.deepEqual(err,mode==='success'?[]:['local_flow_'+reason+'; check target, do not retry\n'])
+  })
+}
+
 test('DSH error wrapping preserves known flow categories without leaking text',async t=>{
   const plan=localPlan('填写 E1 「A42」',scope)
   let error

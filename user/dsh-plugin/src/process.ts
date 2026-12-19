@@ -40,7 +40,18 @@ export function shutdownProcess(child: ChildProcessByStdio<Writable, Readable, n
   const cancel = () => shutdown(true)
   child.on('error', cancel)
   child.stdin.on('error', cancel)
+  // readline forwards input errors while open. A late stream error can also
+  // arrive after it detaches, including while an abort closes the helper.
+  lines.on('error', cancel)
+  child.stdout.on('error', cancel)
   child.once('close', () => clearTimeout(deadline))
   signal.addEventListener('abort', cancel, { once:true })
-  return { get closed() { return closed }, close() { shutdown(false) } }
+  return {
+    get closed() {
+      // destroy(error) sets errored before Node emits error on the next tick.
+      if (child.stdout.errored) cancel()
+      return closed
+    },
+    close() { shutdown(false) },
+  }
 }

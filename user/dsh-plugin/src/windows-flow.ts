@@ -51,6 +51,7 @@ export class WindowStandby {
     }))
     child.on('error', retire)
     child.stdin.on('error', retire)
+    child.stdout.on('error', retire)
     const timer = setTimeout(retire, Math.max(0, until - performance.now())).unref()
     this.idle = { child, until, timer, closed }
   }
@@ -72,7 +73,7 @@ export class WindowStandby {
     const idle = this.idle
     if (!idle) return
     const { child } = idle
-    if (performance.now() >= idle.until || !child.pid || child.killed || !child.stdin.writable ||
+    if (performance.now() >= idle.until || !child.pid || child.killed || !child.stdin.writable || child.stdout.errored ||
         child.exitCode !== null || child.signalCode !== null) {
       void this.discard()
       return

@@ -30,6 +30,19 @@ class TestWindow {
         Add(panel, topic, "topic");
         Add(panel, save, "save");
         Add(panel, state, "state");
+        if (Array.IndexOf(args,"-ReadOnlyField") >= 0)
+            Add(panel, new TextBox { Text = "fixed", IsReadOnly = true }, "locked");
+        if (Array.IndexOf(args,"-Grid") >= 0 || Array.IndexOf(args,"-Overflow") >= 0) {
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8 };
+            panel.Children.Add(grid);
+            window.Height = 540;
+            int count = Array.IndexOf(args,"-Overflow") >= 0 ? 144 : 32;
+            for (int i=0; i<count; i++) {
+                var label = new TextBlock { Text = "v"+i };
+                AutomationProperties.SetAutomationId(label,"cell"+i);
+                grid.Children.Add(label);
+            }
+        }
         if (second) Add(panel, new TextBox(), "extra");
         if (Array.IndexOf(args,"-Actions") >= 0) {
             window.Height = 420;
