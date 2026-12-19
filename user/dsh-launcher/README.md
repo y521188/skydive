@@ -7,3 +7,5 @@ Windows 桌面插件。将 Flutter Windows Release 目录复制到打包目录�
 ## 会话桥
 
 在 user/dsh-plugin 安装开发依赖后，从本目录运行 node ../dsh-plugin/node_modules/typescript/bin/tsc，再运行 node --test。已有授权的空闲 DSH 会话必须提供 skydive_flow。计划模式只允许查看控件、识别区域、读取、等待和观察。目标模式可能调用已选模型并在已有权限内执行写操作。30 秒预算从派发开始，取消或回执不匹配不确认结果，不重发。回退时可撤销此提交，独立启动输入条仍可手动复制。
+
+打包前务必编译 TypeScript 并复制 Release 到 runtime。桌面会话切换后旧连接失效，为保护草稿，不自动转交给新会话，请从托盘退出输入条并在新会话重新启动。

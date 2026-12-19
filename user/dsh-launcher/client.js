@@ -7,6 +7,25 @@ window.__ModuleLoader__.load({
     const slot = 'sidebar.footer.action'
 
     function apply(ctx) {
+      function selected() {
+        const rows=Object.values(ctx.sessions?.list?.getSnapshot()?.byId ?? {})
+        const active=rows.filter(row=>row.retainedBy?.mainView>0)
+        return active.length===1 ? active[0].id : true
+      }
+      let selectedId, ticket, timer, generation=0
+      function detach() {
+        generation++
+        clearInterval(timer)
+        const old=ticket
+        ticket=undefined
+        selectedId=undefined
+        if (!old) return
+        void ctx.connection.rpc.call('/skydive-panel','detach',old,AbortSignal.timeout(2000)).catch(()=>{})
+      }
+      ctx.effect?.(()=>{
+        const stop=ctx.sessions?.list?.subscribe(()=>{ if (selectedId!==selected()) detach() })
+        return ()=>{stop?.();detach()}
+      })
       function Launcher() {
         const [anchor, setAnchor] = React.useState(null)
         const [status, setStatus] = React.useState('ready')
@@ -31,7 +50,25 @@ window.__ModuleLoader__.load({
           if (status === 'busy') return
           setStatus('busy')
           try {
-            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', true, AbortSignal.timeout(6000))
+            const attempt=++generation
+            clearInterval(timer)
+            selectedId=selected()
+            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', selectedId, AbortSignal.timeout(6000))
+            if(result.ok && typeof result.value==='string' && generation===attempt && selected()===selectedId){
+              ticket=result.value
+              timer=setInterval(async()=>{
+                if(generation!==attempt) return
+                if(selected()!==selectedId) return detach()
+                try {
+                  const pong=await ctx.connection.rpc.call('/skydive-panel','renew',ticket,AbortSignal.timeout(1800))
+                  if(generation!==attempt) return
+                  if(!pong.ok || selected()!==selectedId) return detach()
+                  if(typeof pong.value==='string') {
+                    await ctx.connection.rpc.call('/skydive-panel','confirm',pong.value,AbortSignal.timeout(1800))
+                  }
+                } catch { if(generation===attempt) detach() }
+              },900)
+            }
             setStatus(result.ok ? 'ready' : 'failed')
           } catch {
             setStatus('failed')
@@ -60,6 +97,6 @@ window.__ModuleLoader__.load({
         name: slot, id: 'skydive-launcher', order: 10
       }, Launcher))
     }
-    return { inject: ['connection', 'slots'], apply }
+    return { inject: ['connection', 'slots', 'sessions'], apply }
   }
 })
