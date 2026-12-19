@@ -1,5 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const cp = require('node:child_process')
 const { once } = require('node:events')
 const { executable, spawnWindow } = require('./window.cjs')
 const native = require('../dist/windows-flow')
@@ -14,28 +15,52 @@ async function open(t, signal) {
     read:['state','topic'],set:['topic'],click:[]}
 }
 
-// Inject a separate editor after a verified set. It only acts on these test
-// windows. Observe the save side effect independently of tool success/failure.
-for (const drift of ['dst','src','none','initial']) test('verify transferred field before click: ' + drift, async t => {
-  const signal = AbortSignal.timeout(26000)
-  const [src,dst] = await Promise.all([open(t,signal),open(t,signal)])
-  const write = (scope,text) => native.windowsFlow(scope,[JSON.stringify(['set','topic',text])+'\n'],signal)
-  await write(src,drift==='initial' ? 'nB111' : 'B111')
+// Simulate an external edit on the fixture. The planner never accepts an empty set.
+async function clearField(openWindow, dst, signal) {
+  const editor = openWindow(dst,signal)
+  try { assert.equal(await editor.send(['set','topic','']),'') }
+  finally { editor.close() }
+}
+
+function observeClick(t, dst, inject) {
   const original = native.openWindow
-  let injected = false
+  const spawn = t.mock.method(cp,'spawn')
+  const evidence = {injected:false}
   t.mock.method(native,'openWindow', (...args)=>{
+    const first = spawn.mock.callCount()
     const window = original(...args)
+    // Capture this session's helper before the independent editor starts.
+    const helper = spawn.mock.calls.slice(first).find(c=>c.arguments[0].endsWith('skydive-uia.exe')).result
     const send = window.send
     window.send = async (command,check)=>{
+      if (command[0]==='click' && args[0].title===dst.title) {
+        evidence.helper = helper
+        try { return await send(command,check) }
+        catch (error) { evidence.failure = error.message; throw error }
+      }
       const value = await send(command,check)
-      if (command[0]==='set' && (drift==='dst' || drift==='src')) {
-        await write(drift==='dst' ? dst : src,'nB111')
-        injected = true
+      if (command[0]==='set' && inject) {
+        await inject(original)
+        evidence.injected = true
       }
       return value
     }
     return window
   })
+  return evidence
+}
+
+// Observe the save side effect independently of tool success/failure.
+for (const drift of ['dst','src','none','initial','empty']) test('verify transferred field before click: ' + drift, async t => {
+  const signal = AbortSignal.timeout(26000)
+  const [src,dst] = await Promise.all([open(t,signal),open(t,signal)])
+  const write = (scope,text) => native.windowsFlow(scope,[JSON.stringify(['set','topic',text])+'\n'],signal)
+  await write(src,drift==='initial' ? 'nB111' : 'B111')
+  const evidence = observeClick(t,dst,{
+    src:()=>write(src,'nB111'),
+    dst:()=>write(dst,'nB111'),
+    empty:openWindow=>clearField(openWindow,dst,signal),
+  }[drift])
   const windows = {
     src:{...src,set:[]},
     dst:{...dst,read:['state'],click:[{key:'save',check:'state',equals:'saved B111'}]},
@@ -57,9 +82,16 @@ for (const drift of ['dst','src','none','initial']) test('verify transferred fie
   if (drift==='none') assert.equal(JSON.parse(await run).steps.at(-1).value,'saved B111')
   else {
     await assert.rejects(run,/flow_rejected: 3 verified, write_unknown: do not retry/)
-    assert.equal(injected,true)
+    assert.equal(evidence.injected,true)
   }
   const result = await native.windowsFlow(dst,['["read","topic"]\n["read","state"]\n'],signal)
   assert.deepEqual(result.map(r=>r.value),
-    [drift==='dst' ? 'nB111' : 'B111',drift==='none' ? 'saved B111' : 'pending'])
+    [drift==='dst' ? 'nB111' : drift==='empty' ? '' : 'B111',drift==='none' ? 'saved B111' : 'pending'])
+  if (drift==='src') assert.equal(evidence.failure,'stale_source')
+  if (drift==='dst' || drift==='empty') {
+    const {helper} = evidence
+    assert.ok(helper)
+    if (helper.exitCode===null && !helper.signalCode) await once(helper,'exit',{signal})
+    assert.equal(helper.exitCode,23)
+  }
 })
