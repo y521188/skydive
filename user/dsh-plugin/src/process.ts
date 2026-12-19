@@ -46,5 +46,12 @@ export function shutdownProcess(child: ChildProcessByStdio<Writable, Readable, n
   child.stdout.on('error', cancel)
   child.once('close', () => clearTimeout(deadline))
   signal.addEventListener('abort', cancel, { once:true })
-  return { get closed() { return closed }, close() { shutdown(false) } }
+  return {
+    get closed() {
+      // destroy(error) sets errored before Node emits error on the next tick.
+      if (child.stdout.errored) cancel()
+      return closed
+    },
+    close() { shutdown(false) },
+  }
 }

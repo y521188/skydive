@@ -49,6 +49,10 @@ export async function acquireStopKey(controller: AbortController, signal: AbortS
         resolve()
       })
     })
+    if (child.stdout.errored) {
+      controller.abort()
+      throw Error('stop_key_unavailable')
+    }
     signal.throwIfAborted()
     return release
   } catch {

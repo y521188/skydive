@@ -73,7 +73,7 @@ export class WindowStandby {
     const idle = this.idle
     if (!idle) return
     const { child } = idle
-    if (performance.now() >= idle.until || !child.pid || child.killed || !child.stdin.writable ||
+    if (performance.now() >= idle.until || !child.pid || child.killed || !child.stdin.writable || child.stdout.errored ||
         child.exitCode !== null || child.signalCode !== null) {
       void this.discard()
       return

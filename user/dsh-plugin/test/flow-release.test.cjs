@@ -18,33 +18,61 @@ function fakeHelper(t) {
   return child
 }
 
-test('output failure retires an unbound standby',async t=>{
-  const child=fakeHelper(t)
-  const standby=new WindowStandby()
-  try {
-    standby.prepare()
-    child.stdout.emit('error',Error('pipe'))
-    assert.equal(standby.take(),undefined)
-    assert.equal(child.stdin.writableEnded,true)
-    assert.equal(child.kill.mock.callCount(),1)
-  } finally { await standby.dispose() }
-})
+for (const mode of ['emit','destroy']) {
+  const failOutput = child => mode==='emit' ? child.stdout.emit('error',Error('pipe')) :
+    child.stdout.destroy(Error('pipe'))
 
-test('a broken output after ready prevents the pending commit',async t=>{
-  const child=fakeHelper(t)
-  const sent=[]
-  child.stdin.on('data',b=>sent.push(String(b)))
-  const session=openWindow({kind:'windows',pid:42,title:'test',set:['field'],read:[],click:[]},
-    AbortSignal.timeout(3000))
-  try {
-    const pending=session.send(['set','field','sample'],async()=>{
-      child.stdout.emit('error',Error('pipe'))
+  test('output failure retires an unbound standby: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const standby=new WindowStandby()
+    try {
+      standby.prepare()
+      failOutput(child)
+      assert.equal(standby.take(),undefined)
+      assert.equal(child.stdin.writableEnded,true)
+      assert.equal(child.kill.mock.callCount(),1)
+    } finally { await standby.dispose() }
+  })
+
+  test('a broken output after ready prevents the pending commit: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const sent=[]
+    child.stdin.on('data',b=>sent.push(String(b)))
+    const session=openWindow({kind:'windows',pid:42,title:'test',set:['field'],read:[],click:[]},
+      AbortSignal.timeout(3000))
+    try {
+      const pending=session.send(['set','field','sample'],async()=>{
+        failOutput(child)
+      })
+      child.stdout.write('ready\n')
+      await assert.rejects(pending,/uia_unavailable/)
+      assert.ok(!sent.includes('commit\n'))
+      assert.equal(child.stdin.writableEnded,true)
+    } finally { session.close() }
+  })
+
+  test('a failed scheduler cannot authorize a queued reply: '+mode,async t=>{
+    const child=fakeHelper(t)
+    const dispatch=t.mock.fn()
+    child.stdin.once('data',line=>{
+      child.stdout.write(line)
+      failOutput(child)
     })
-    child.stdout.write('ready\n')
-    await assert.rejects(pending,/uia_unavailable/)
-    assert.ok(!sent.includes('commit\n'))
-    assert.equal(child.stdin.writableEnded,true)
-  } finally { session.close() }
+    await assert.rejects(runFlow(['["click","save"]\n'],dispatch,AbortSignal.timeout(3000)),
+      /0 verified, no_pending_write: do not retry \[validation\]/)
+    assert.equal(dispatch.mock.callCount(),0)
+  })
+}
+
+test('broken hotkey output invalidates a queued ready line',async t=>{
+  const child=fakeHelper(t)
+  const stop=new AbortController()
+  const pending=require('../dist/stop-key').acquireStopKey(stop,stop.signal)
+  child.stdout.write('ready\n')
+  child.stdout.destroy(Error('pipe'))
+  await assert.rejects(pending,/stop_key_unavailable/)
+  assert.equal(stop.signal.aborted,true)
+  assert.equal(child.stdin.writableEnded,true)
 })
 
 test('hotkey output failure cancels a running task',async t=>{
