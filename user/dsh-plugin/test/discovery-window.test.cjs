@@ -47,6 +47,22 @@ async function fixture(t, signal, ...args) {
   return child
 }
 
+test('discovery exposes only visible identified controls and bounds large trees', async t => {
+  const signal = AbortSignal.timeout(18000)
+  for (const mode of ['-Grid','-Overflow']) {
+    const title = 'Skydive discovery '+process.pid+mode
+    await fixture(t,signal,title,mode)
+    const result = await windowsFlow(native(title),null,signal)
+    assert.equal(result.truncated,mode==='-Overflow')
+    const cells = result.controls.filter(c=>c.id.startsWith('cell'))
+    assert.deepEqual(result.controls.filter(c=>!cells.includes(c)).map(c=>c.id).sort(),['save','state','topic'])
+    if (mode==='-Grid') assert.equal(cells.length,32)
+    else assert.ok(cells.length>0 && result.controls.length<=128)
+    for (const [i,cell] of cells.entries())
+      assert.deepEqual(cell,{id:'cell'+i,name:'v'+i,type:'ControlType.Text'})
+  }
+})
+
 function native(title) {
   return {kind:'windows', executable, title, nativeTitle:true, read:['state','topic'], set:['topic'],
     click:[{key:'save',check:'state',equals:'saved A42'}]}
