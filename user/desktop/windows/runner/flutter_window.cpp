@@ -57,8 +57,6 @@ bool FlutterWindow::OnCreate() {
     } else if (name == "drag") {
       ReleaseCapture();
       PostMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
-    } else if (name == "voice") {
-      ok = Dictate(hwnd);
     } else if (name == "hide") {
       auto tray_check_ = Tray(hwnd);
       ShowWindow(hwnd, hotkey_ || Shell_NotifyIcon(NIM_MODIFY, &tray_check_)
