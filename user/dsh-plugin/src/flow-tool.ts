@@ -30,6 +30,18 @@ function target(config: Exclude<Target, Group>): EdgeFlow | WindowsFlow {
         typeof c.equals !== 'string' || !c.equals.length || c.equals.length > 2048) ||
       new Set(click.map(c => c.key)).size !== click.length) throw Error('invalid_scope')
   if (kind === 'windows' && typeof config.title === 'string' && config.title.trim()) {
+    if (config.actions !== undefined) {
+      if (!Array.isArray(config.actions) || config.actions.length>128) throw Error('invalid_actions')
+      for (const a of config.actions) {
+        if (!Array.isArray(a) || !key(a[1])) throw Error('invalid_action')
+        if (a[0] === 'select' && a.length === 2) continue
+        if (a.length === 3 && typeof a[2] === 'string' && (
+          (a[0] === 'toggle' && ['on','off'].includes(a[2])) ||
+          (a[0] === 'scroll' && ['up','down','left','right'].includes(a[2])) ||
+          (a[0] === 'navigate' && ['PageUp','PageDown','Home','End'].includes(a[2])))) continue
+        throw Error('invalid_action')
+      }
+    }
     if (config.selection !== undefined) {
       validateSelection(config)
       return structuredClone(config)
@@ -41,7 +53,7 @@ function target(config: Exclude<Target, Group>): EdgeFlow | WindowsFlow {
     if (config.pid === undefined && typeof config.executable === 'string' &&
         /^[a-z]:\\[^:*?"<>|\r\n]+\.exe$/i.test(config.executable)) return structuredClone(config)
   }
-  if (kind === 'edge' && typeof config.url === 'string') return structuredClone(config)
+  if (kind === 'edge' && typeof config.url === 'string' && !('actions' in config)) return structuredClone(config)
   throw Error('invalid_target')
 }
 
@@ -50,10 +62,12 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
                   { stream, stopKey, standby }: FlowOptions) {
   const scope = config !== 'demo' && config.kind === 'group' ? routes(config, target, standby) : target(config)
   const { read, set, click } = scope
+  const actions = scope.kind==='windows' ? scope.actions : undefined
   if (stream && scope.kind !== 'edge') throw Error('stream_requires_isolated_page')
   const syntax = 'Use ["set","id","value"], ["click","id"], ["wait","id","expected"], ["read","id"]. ' +
     '["watch","id","previous"] waits for a different value. Click automatically verifies its check. Scope ' +
-    JSON.stringify({read,set,click}) + (scope.kind === 'group' ? scope.help : '')
+    JSON.stringify({read,set,click}) + (scope.kind === 'group' ? scope.help : '') +
+    (actions?.length ? ' Additional exact commands, once per control: '+JSON.stringify(actions) : '')
   const input = stream ? 'goal' : 'plan'
   let busy = false
   return {
@@ -78,7 +92,7 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
         const mode = call.agent && ctx.get?.('permissionPresets')?.current(call.agent.session)
         if (!['workspace-write','danger-full-access'].includes(mode)) throw Error('native_write_denied')
       }
-      if (!discover && scope.kind !== 'edge' && (set.length || click.length)) checkWrite()
+      if (!discover && scope.kind !== 'edge' && (set.length || click.length || actions?.length)) checkWrite()
       busy = true
       let completed = false
       let release: (() => Promise<void>) | undefined

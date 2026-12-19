@@ -2,12 +2,12 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { createInterface } from 'node:readline'
-import { runFlow, type Command } from './flow'
+import { runFlow, writes, type Command, type NativeAction } from './flow'
 import { shutdownProcess } from './process'
 import { permits, type Scope } from './edge-flow'
 import { selectedBinding, type Selection } from './selection'
 
-export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean } & (
+export type WindowsFlow = Scope & { kind: 'windows'; title: string; nativeTitle?: boolean; actions?: NativeAction[] } & (
   {pid: number; executable?: never; selection?: never} |
   {executable: string; pid?: never; selection?: never} |
   {selection: Selection; pid?: never; executable?: never})
@@ -124,11 +124,12 @@ export function openWindow(scope: WindowsFlow, signal: AbortSignal, discover = f
     async send(command: Command, beforeCommit?: () => Promise<void>): Promise<string> {
       signal.throwIfAborted()
       if (state.closed) throw Error('uia_unavailable')
-      if (!permits(scope, command)) throw Error('not_allowed')
+      if (!permits(scope, command) &&
+          !scope.actions?.some(a=>JSON.stringify(a)===JSON.stringify(command))) throw Error('not_allowed')
       const [op, key, text] = command
       const rule = op === 'click' ? scope.click.find(c => c.key === key) : undefined
       child.stdin.write(JSON.stringify([op, key, rule?.check ?? key, rule?.equals ?? text ?? '']) + '\n')
-      if (op === 'click' || op === 'set') {
+      if (writes(op)) {
         if (await receive() !== 'ready') throw Error('uia_unavailable')
         if (beforeCommit) await beforeCommit()
         checkWrite?.()

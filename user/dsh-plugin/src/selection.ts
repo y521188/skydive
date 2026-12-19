@@ -36,7 +36,8 @@ export function validateSelection(scope: WindowsFlow) {
     ids.add(row[0])
   }
   const keys = s.controls.map((_,i)=>'E'+(i+1))
-  if (![...scope.read,...scope.set,...scope.click.map(c=>c.key)].every(k=>keys.includes(k)))
+  const actions = scope.actions?.map(a=>a[1]) ?? []
+  if (![...scope.read,...scope.set,...scope.click.map(c=>c.key),...actions].every(k=>keys.includes(k)))
     throw Error('invalid_reference')
 }
 

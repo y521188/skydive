@@ -1,4 +1,4 @@
-use crate::flow_contract::Frame;
+use crate::flow_contract::{control_action, Frame};
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -41,9 +41,10 @@ impl Flow {
             ("watch", [v]) if v.len() <= 2048 => {}
             ("set" | "wait", [v])
                 if !v.is_empty() && v.len() <= 2048 && !v.contains(char::is_control) => {}
+            _ if control_action(op, rest) => {}
             _ => return false,
         }
-        if matches!(op.as_str(), "click" | "set") && !self.writes.insert(key.clone()) {
+        if !matches!(op.as_str(), "read" | "watch" | "wait") && !self.writes.insert(key.clone()) {
             return false;
         }
         self.next += 1;
@@ -79,6 +80,28 @@ mod tests {
                 _ => next.version = 2,
             }
             assert!(!flow.accept(&next));
+        }
+    }
+
+    #[test]
+    fn bounded_control_actions_are_writes() {
+        for cmd in [
+            r#"["select","item"]"#,
+            r#"["toggle","item","off"]"#,
+            r#"["scroll","item","left"]"#,
+            r#"["navigate","item","End"]"#,
+        ] {
+            let mut flow = Flow::default();
+            assert!(flow.accept(&frame(0, cmd)));
+            assert!(!flow.accept(&frame(1, r#"["click","item"]"#)));
+        }
+        for cmd in [
+            r#"["select","item","other"]"#,
+            r#"["toggle","item","true"]"#,
+            r#"["scroll","item","End"]"#,
+            r#"["navigate","item","Alt+F4"]"#,
+        ] {
+            assert!(!Flow::default().accept(&frame(0, cmd)));
         }
     }
 

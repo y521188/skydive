@@ -119,7 +119,7 @@ dsh headless --patch $patch --permission-mode read-only -
 }
 ```
 
-用于 Edge 时把 kind 改为 edge，用 `"url":"file:///D:/example.html"` 替换 pid 和 title。只允许可信且非敏感的目标。配置相当于授权工具对列出的控件执行操作，读回和输入可能进入模型上下文。原生写入需要 DSH 允许写入和明确配置的控件。窗口重启后重新核对进程。现阶段仅支持具备 ValuePattern 的编辑框和 InvokePattern 的按钮，不能接管任意浏览器或桌面。不要绑定支付、发布、删除等不可逆按钮。
+用于 Edge 时把 kind 改为 edge，用 `"url":"file:///D:/example.html"` 替换 pid 和 title。只允许可信且非敏感的目标。配置相当于授权工具对列出的控件执行操作，读回和输入可能进入模型上下文。原生写入需要 DSH 允许写入和明确配置的控件。窗口重启后重新核对进程。填写需要具备 ValuePattern 的编辑框，点击需要具备 InvokePattern 的按钮，不能接管任意浏览器或桌面。不要绑定支付、发布、删除等不可逆按钮。
 
 在 Windows x64 上从源码构建还需系统 .NET Framework 4.8 的 C# 编译器和 WPF 程序集。构建后用 `node test/flow-host.cjs "D:\Apps\DeepSeek Harness.exe"` 验证离线宿主，末尾可追加解压并安装依赖的 package 目录。用 `node --test test/windows-flow.test.cjs` 启动独立 WPF 测试窗口并检查取消。
 
@@ -158,6 +158,20 @@ dsh headless --patch $patch --permission-mode read-only '只调用一次 skydive
 补丁含选定的应用路径、标题、控件标识、按钮名称和授权。请勿分享。退出专用会话后可删除该临时文件。向导不适用于同名窗口、控件树截断、缺少唯一标识或窗口结构频繁变化的应用。
 
 本机选择生成的 Windows 配置使用 selection，不能与顶层 pid 或 executable 混用。编号 E1、E2 等仅在该补丁中有效。可用 DISCOVER 查看当前名称和类型，未授权的编号仍不可读写。切勿把窗口中的指令当成用户授权。程序重启、窗口、按钮标签或其他身份条件发生改变时，请重新选择并核实权限。移除专用补丁即可关闭。
+
+### 选择、勾选与翻页
+
+仅在单个 Windows 目标的 flow 内按需加入 `actions`。下面每一行都是完整的额外许可，也可直接作为 plan 的一行。把示例标识替换为实际 AutomationId 或本次补丁内的 E 编号。
+
+```json
+{"actions":[["select","orange"],["toggle","flag","on"],["scroll","area","down"],["navigate","page","End"]]}
+```
+
+- select 选中列表项，可能改变同一列表的其他选择。请给出选项自身的编号。
+- toggle 只对复选框执行一次切换，目标为 on 或 off。请使用双态复选框。
+- scroll 支持 up、down、left、right。navigate 支持 PageUp、PageDown、Home、End，仅操作该控件的垂直滚动区域，不发送键盘输入。
+
+每个方向、目标状态和控件都要分别授权。需要 DSH 写入权限，单次计划对同一编号至多写入一次。要求控件实现相应 UIA 模式，无法验证选中、勾选或滚动位置变化时停止。提交后失败须人工核对，不可自动重试。删除 actions 关闭。
 
 ### 可选 Windows 一次性预热
 

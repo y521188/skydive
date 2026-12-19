@@ -31,6 +31,28 @@ class TestWindow {
         Add(panel, save, "save");
         Add(panel, state, "state");
         if (second) Add(panel, new TextBox(), "extra");
+        if (Array.IndexOf(args,"-Actions") >= 0) {
+            window.Height = 420;
+            var list = new ListBox { Height = 70 };
+            var option = new ListBoxItem { Content = "Orange" };
+            AutomationProperties.SetAutomationId(option,"orange");
+            list.Items.Add(option);
+            list.SelectionChanged += delegate { Console.WriteLine("selected"); };
+            Add(panel,list,"list");
+            var flag = new CheckBox { Content = "Flag" };
+            flag.Checked += delegate { Console.WriteLine("on"); };
+            flag.Unchecked += delegate { Console.WriteLine("off"); };
+            Add(panel,flag,"flag");
+            foreach (string id in new[] {"area","page"}) {
+                var area = new ScrollViewer { Height = 60, Content = new Border {Height=500,Width=900},
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Visible };
+                area.ScrollChanged += delegate {
+                    if (area.VerticalOffset > 0) Console.WriteLine(id + (area.VerticalOffset == area.ScrollableHeight ? "-end" : "-moved"));
+                    if (area.HorizontalOffset > 0) Console.WriteLine(id + "-right");
+                };
+                Add(panel,area,id);
+            }
+        }
         save.Click += delegate { state.Text = "saved " + topic.Text; };
 
         var nested = new TextBox { Text = "owned" };

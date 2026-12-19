@@ -16,7 +16,8 @@ export function permits(scope: Scope, [op, key]: Command) {
     const rules = scope.click.filter(c => c.key === key)
     return rules.length === 1 && scope.read.includes(rules[0].check)
   }
-  return (op === 'set' ? scope.set : scope.read).includes(key)
+  if (op === 'set') return scope.set.includes(key)
+  return ['read','watch','wait'].includes(op) && scope.read.includes(key)
 }
 
 export async function observePage(page: Page, scope: EdgeFlow) {

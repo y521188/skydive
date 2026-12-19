@@ -2,10 +2,12 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Frame } from '../dist/protocol'
+import type { Frame, ControlAction } from '../dist/protocol'
 import { shutdownProcess } from './process'
 
-export type Command = ['read' | 'click', string] | ['set' | 'wait' | 'watch', string, string]
+export type NativeAction = ['select',string] | [Exclude<ControlAction,'select'>,string,string]
+export type Command = ['read' | 'click', string] | ['set' | 'wait' | 'watch', string, string] | NativeAction
+export function writes(op: string) { return !['read','wait','watch'].includes(op) }
 export type Dispatch = (command: Command, signal: AbortSignal) => Promise<string>
 
 async function* completeLines(chunks: AsyncIterable<string>, signal: AbortSignal) {
@@ -98,7 +100,7 @@ export async function runFlow(chunks: AsyncIterable<string>, dispatch: Dispatch,
       validate?.(command)
       const sent = performance.now()
       phase = 'adapter'
-      pendingWrite = command[0] === 'click' || command[0] === 'set'
+      pendingWrite = writes(command[0])
       const value = await dispatch(command, signal)
       signal.throwIfAborted()
       results.push({ op: command[0], key: command[1], value,
