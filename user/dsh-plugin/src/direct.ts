@@ -29,6 +29,10 @@ function parse(part: string): Command | undefined {
 // The task comes from the DSH launcher, never from a rendered message, control name or tool output.
 export function localPlan(task: string, flow: WindowsFlow) {
   if (!task || task.length > 8192 || /[\p{C}\p{Zl}\p{Zp}]/u.test(task)) throw Error('invalid_command')
+  if (flow.region) {
+    if (task==='识别区域') return 'OCR'
+    throw Error('invalid_command')
+  }
   if (task==='查看控件' && (flow.executable || flow.selection)) return 'DISCOVER'
   const parts = task.split(/ *， */)
   if (parts.length>32) throw Error('too_many_commands')

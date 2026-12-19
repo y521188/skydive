@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { WindowsFlow } from './windows-flow'
 
 type Choice = { pid: number; handle: number; started: string; executable: string; title: string }
+export type Region = {language:string; clientWidth:number; clientHeight:number; x:number; y:number; width:number; height:number}
 type Control = { id: string; type: string; name: string }
 export type Selection = Omit<Choice,'title'> & { controls: [id: string,type: string,label: string | null][] }
 
@@ -36,6 +37,16 @@ export function validateSelection(scope: WindowsFlow) {
     ids.add(row[0])
   }
   const keys = s.controls.map((_,i)=>'E'+(i+1))
+  if (scope.region!==undefined) {
+    const r=scope.region
+    if (!r || Object.keys(r).sort().join()!=='clientHeight,clientWidth,height,language,width,x,y' ||
+        typeof r.language!=='string' || !/^[a-z]{2,3}(-[a-zA-Z]{2,8}){0,2}$/.test(r.language) ||
+        ![r.clientWidth,r.clientHeight,r.x,r.y,r.width,r.height].every(Number.isSafeInteger) ||
+        r.x<0 || r.y<0 || r.width<40 || r.height<40 || r.width>1024 || r.height>512 ||
+        r.clientWidth>16384 || r.clientHeight>16384 || r.x+r.width>r.clientWidth || r.y+r.height>r.clientHeight ||
+        scope.read.length || scope.set.length || scope.click.length || scope.actions!==undefined)
+      throw Error('invalid_region')
+  }
   const actions = scope.actions?.map(a=>a[1]) ?? []
   if (![...scope.read,...scope.set,...scope.click.map(c=>c.key),...actions].every(k=>keys.includes(k)))
     throw Error('invalid_reference')
@@ -57,7 +68,20 @@ export function choices(pid?: number): Choice[] {
   } catch { throw Error('selection_unavailable') }
 }
 
-function inspect(binding: string[], signal?: AbortSignal): Promise<{controls:Control[];truncated:boolean}> {
+export async function recognize(scope:WindowsFlow,signal:AbortSignal) {
+  const r=scope.region, s=scope.selection
+  if (!r || !s) throw Error('invalid_region')
+  validateSelection(scope)
+  const rect=[r.clientWidth,r.clientHeight,r.x,r.y,r.width,r.height]
+  const result=await inspect<{untrustedText:string}>(['region',s.executable,scope.title,r.language,
+    String(s.pid),String(s.handle),s.started,JSON.stringify(rect)],signal)
+  signal.throwIfAborted()
+  if (typeof result.untrustedText!=='string'||!result.untrustedText.trim()||result.untrustedText.length>2048)
+    throw Error('region_unavailable')
+  return {untrustedText:result.untrustedText}
+}
+
+function inspect<T={controls:Control[];truncated:boolean}>(binding: string[], signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted()
   return new Promise((resolve,reject)=>{
     const fail = () => reject(Error('selection_unavailable'))
