@@ -34,9 +34,9 @@ partial class Uia {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
 
-    // A desktop-wide UIA FindAll can block on unrelated providers. Narrow the
-    // candidate HWNDs first, retaining the exact UIA title and executable checks.
-    static List<IntPtr> Candidates() {
+    // Connect the no-focus client before managed UIA can initialize a provider.
+    // These hints never decide which windows count toward uniqueness.
+    static List<IntPtr> ProviderHints() {
         var owners = new HashSet<int>();
         if (executable == null) owners.Add(pid);
         else {
@@ -49,9 +49,8 @@ partial class Uia {
         if (!EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
             int owner;
             if (GetWindowThreadProcessId(hwnd, out owner) == 0) return false;
-            if (owners.Contains(owner) ||
-                (GetClassName(hwnd, cls, cls.Capacity) > 0 && cls.ToString() == "ApplicationFrameWindow"))
-                handles.Add(hwnd);
+            if (GetClassName(hwnd, cls, cls.Capacity) == 0) return false;
+            if (owners.Contains(owner) || cls.ToString() == "ApplicationFrameWindow") handles.Add(hwnd);
             return true;
         }, IntPtr.Zero)) throw new InvalidOperationException();
         return handles;
@@ -59,15 +58,21 @@ partial class Uia {
 
     static IUIAutomationElement Locate() {
         if (nativeTitle) return LocateNative();
+        var primed = new Dictionary<IntPtr, IUIAutomationElement>();
+        if (window == null) {
+            foreach (var hwnd in ProviderHints()) primed.Add(hwnd, client.ElementFromHandle(hwnd));
+        }
+        // Keep the complete UIA desktop child set, including app frames.
+        // An HWND or process snapshot cannot establish uniqueness here.
+        var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.NameProperty, title));
         IUIAutomationElement selected = null;
-        foreach (var hwnd in Candidates()) {
-            var item = client.ElementFromHandle(hwnd);
-            if (item.CurrentName != title) continue;
-            if (item.CurrentNativeWindowHandle != hwnd || item.CurrentProcessId != Owner(hwnd))
-                throw new InvalidOperationException();
-            var desktop = client.get_RawViewWalker().GetParentElement(item);
-            if (desktop == null || !client.CompareElements(desktop, client.GetRootElement()))
-                throw new InvalidOperationException();
+        foreach (AutomationElement original in windows) {
+            var handle = new IntPtr(original.Current.NativeWindowHandle);
+            if (handle == IntPtr.Zero) throw new InvalidOperationException();
+            var item = client.ElementFromHandle(handle);
+            if (item.CurrentName != title || item.CurrentProcessId != original.Current.ProcessId ||
+                item.CurrentNativeWindowHandle != handle) throw new InvalidOperationException();
             var candidate = item;
             if (item.CurrentClassName == "ApplicationFrameWindow") {
                 // The frame belongs to ApplicationFrameHost. Bind only the app's
@@ -79,6 +84,8 @@ partial class Uia {
                 candidate = cores.GetElement(0);
             }
             if (!Matches(candidate.CurrentProcessId)) continue;
+            if (window == null && (!primed.ContainsKey(handle) || !client.CompareElements(primed[handle], item)))
+                throw new InvalidOperationException();
             if (selected != null) throw new InvalidOperationException();
             selected = candidate;
         }

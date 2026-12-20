@@ -7,7 +7,7 @@ using System.Windows.Automation;
 partial class Uia {
     // UIAutomationClient.h, only the IUnknown interfaces and slots used here.
     // The managed UIA client automatically focuses controls before dispatch.
-    // Keep lookup and dispatch on one native client. Opening a window with
+    // Keep control lookup and dispatch on one native client. Searching with
     // the managed API first can re-enable focus on that provider.
     [ComImport, Guid("e22ad333-b25f-460c-83d0-0581107395c9")]
     class CUIAutomation8 {}
