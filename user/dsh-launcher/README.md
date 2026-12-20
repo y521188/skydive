@@ -2,7 +2,9 @@
 
 Windows 桌面插件。先在 [dsh-plugin](../dsh-plugin/README.md) 运行 npm ci 和 npm run build。将其 dist 目录复制到本目录的 engine/dist，保留 engine/package.json。将 Flutter Windows Release 目录内容复制到 runtime，编译下述 TypeScript 后运行 npm pack。用桌面版 dsh plugin --profile desktop add 加本地 tgz 路径安装，保留该归档。重启 DSH 生效。回退可在桌面插件管理器卸载 dsh-skydive-launcher，再退出悬浮窗。
 
-运行 node --test launcher.test.js。重启桌面版后，检查账号行的双折线图标，找不到账号行时检查侧栏底部。连续点击两次应只出现一个 Skydive 输入条，收起后再次点击应恢复。按钮只请求打开固定程序，不传入会话内容或执行指令。
+运行 node --test launcher.test.js。重启桌面版后，检查账号行的双折线图标，找不到账号行时检查侧栏底部。连续点击两次应只出现一个 Skydive 输入条，收起后再次点击应恢复。
+
+首次选窗时先进入一个空闲会话。右键单击图标，或按住 Shift 单击。若输入条已打开，请先从托盘退出。选择 1 可查看控件和读取指定编号，选择 2 允许当前模型在指定范围内规划，选择 3 仅用于合成窗口的区域识别。按提示选择窗口，核实程序后输入 OK，逐项授权，输入 SAVE 后打开面板。只读模式可输入「查看控件」或「读取 E1」，编号以实际授权为准。切换会话后需重新选择。
 
 ## 会话桥
 

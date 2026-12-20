@@ -176,6 +176,7 @@ void main() {
       expect(task.help, contains('账号'));
       task.session = 'demo';
       expect(task.help, contains('skydive_flow'));
+      expect(task.help, contains('右键'));
       task.mode = 'needsModel';
       expect(task.connected, isFalse);
       expect(task.help, contains('选择模型'));

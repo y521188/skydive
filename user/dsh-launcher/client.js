@@ -12,9 +12,10 @@ window.__ModuleLoader__.load({
         const active=rows.filter(row=>row.retainedBy?.mainView>0)
         return active.length===1 ? active[0].id : true
       }
-      let selectedId, ticket, timer, generation=0
+      let selectedId, ticket, timer, opening, generation=0
       function detach() {
         generation++
+        opening?.abort()
         clearInterval(timer)
         const old=ticket
         ticket=undefined
@@ -45,21 +46,32 @@ window.__ModuleLoader__.load({
           return () => watcher.disconnect()
         }, [])
 
-        async function open(event) {
+        async function open(event, choose=event.shiftKey) {
           event.stopPropagation()
-          if (status === 'busy') return
+          if (opening) return
+          if (ticket && selectedId!==selected()) detach()
+          if (choose && ticket) return setStatus('active')
+          if (choose && selected()===true) return setStatus('session')
           setStatus('busy')
+          const controller=opening=new AbortController()
+          const attempt=++generation
           try {
-            const attempt=++generation
             clearInterval(timer)
             selectedId=selected()
-            const result = await ctx.connection.rpc.call('/skydive-panel', ticket?'restore':'show',
-              ticket??selectedId, AbortSignal.timeout(6000))
+            const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(choose?185000:6000)])
+            const method=choose?'choose':ticket?'restore':'show'
+            const result=await ctx.connection.rpc.call('/skydive-panel',method,ticket??selectedId,signal)
+            if (generation!==attempt || selected()!==selectedId || signal.aborted) {
+              if (generation===attempt) detach()
+              if (result.ok && typeof result.value==='string')
+                void ctx.connection.rpc.call('/skydive-panel','detach',result.value,AbortSignal.timeout(2000)).catch(()=>{})
+              return setStatus('ready')
+            }
             if (ticket && (!result.ok || result.value!==ticket)) {
               detach()
               return setStatus('failed')
             }
-            if(result.ok && typeof result.value==='string' && generation===attempt && selected()===selectedId){
+            if(result.ok && typeof result.value==='string'){
               ticket=result.value
               timer=setInterval(async()=>{
                 if(generation!==attempt) return
@@ -74,16 +86,25 @@ window.__ModuleLoader__.load({
                 } catch { if(generation===attempt) detach() }
               },900)
             }
-            setStatus(result.ok ? 'ready' : 'failed')
+            setStatus(result.ok ? 'ready' : choose ? 'cancelled' : 'failed')
           } catch {
-            detach()
-            setStatus('failed')
-          }
+            const cancelled=controller.signal.aborted
+            if (generation===attempt) detach()
+            setStatus(cancelled?'ready':'failed')
+          } finally {opening=undefined}
         }
 
-        const title = status === 'failed' ? '启动失败，点击重试' : '打开 Skydive'
+        const title = ({
+          ready:'打开 Skydive · 右键或 Shift + 单击选择授权窗口',
+          busy:'正在打开 Skydive，请查看本机窗口',
+          session:'请先打开一个 DSH 会话，再右键选择窗口',
+          active:'请先从托盘退出 Skydive，再右键选择窗口',
+          cancelled:'未启用新授权，请检查会话是否空闲或已配置工具',
+          failed:'启动失败，点击重试'
+        })[status]
         const button = h('button', {
           type: 'button', title, 'aria-label': title, onClick: open,
+          onContextMenu:event=>{event.preventDefault();return open(event,true)},
           onPointerDown: event => event.stopPropagation(),
           onMouseEnter: () => hover(true), onMouseLeave: () => hover(false),
           style: {
@@ -92,7 +113,7 @@ window.__ModuleLoader__.load({
             background: over ? 'color-mix(in srgb,currentColor 10%,transparent)' : 'transparent',
             opacity: status === 'busy' ? .5 : 1, WebkitAppRegion: 'no-drag'
           }
-        }, status === 'failed' ? '!' : h('svg', {
+        }, ['active','session','failed','cancelled'].includes(status) ? '!' : h('svg', {
           width: 23, height: 23, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true
         }, h('circle', {cx:12,cy:12,r:10.5,fill:'currentColor',opacity:.12}),
         h('path', {d:'M6 8l6 4 6-4M6 12l6 4 6-4',stroke:'currentColor',
