@@ -53,7 +53,12 @@ window.__ModuleLoader__.load({
             const attempt=++generation
             clearInterval(timer)
             selectedId=selected()
-            const result = await ctx.connection.rpc.call('/skydive-panel', 'show', selectedId, AbortSignal.timeout(6000))
+            const result = await ctx.connection.rpc.call('/skydive-panel', ticket?'restore':'show',
+              ticket??selectedId, AbortSignal.timeout(6000))
+            if (ticket && (!result.ok || result.value!==ticket)) {
+              detach()
+              return setStatus('failed')
+            }
             if(result.ok && typeof result.value==='string' && generation===attempt && selected()===selectedId){
               ticket=result.value
               timer=setInterval(async()=>{
@@ -71,6 +76,7 @@ window.__ModuleLoader__.load({
             }
             setStatus(result.ok ? 'ready' : 'failed')
           } catch {
+            detach()
             setStatus('failed')
           }
         }

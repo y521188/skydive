@@ -13,7 +13,7 @@ test('rejects non-owner, wrong method, arbitrary payload and abort', async () =>
   }
 })
 
-test('button uses account row portal and sends only show', async () => {
+test('button uses account row portal and restores a second click with the original ticket', async () => {
   let instance, view, sent, changed, current='session-1'
   globalThis.window = {__ModuleLoader__:{load({factory}) {
     instance = factory(name => name === 'react-dom' ? {createPortal:(node,row)=>({node,row})} : {
@@ -39,6 +39,8 @@ test('button uses account row portal and sends only show', async () => {
   assert.equal(view.node.tag,'button')
   await view.node.props.onClick({stopPropagation(){}})
   assert.deepEqual(sent.slice(0,3),['/skydive-panel','show','session-1'])
+  await view.node.props.onClick({stopPropagation(){}})
+  assert.deepEqual(sent.slice(0,3),['/skydive-panel','restore','ticket'])
   current='session-2'
   changed()
   assert.deepEqual(sent.slice(0,3),['/skydive-panel','detach','ticket'])
