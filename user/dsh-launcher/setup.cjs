@@ -1,0 +1,37 @@
+// Local terminal only. Do not forward the window list or the patch to the renderer.
+const {createInterface}=require('node:readline/promises')
+const {configure,publish}=require('./engine/dist/choose.js')
+const {choices,inspectChoice}=require('./engine/dist/selection.js')
+
+async function main() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('tty_required')
+  const io=createInterface({input:process.stdin,output:process.stdout})
+  const stop=new AbortController()
+  const timer=setTimeout(()=>stop.abort(),170000)
+  io.once('SIGINT',()=>stop.abort())
+  io.once('close',()=>stop.abort())
+  const ask=q=>io.question(q,{signal:stop.signal})
+  try {
+    console.log('Skydive  ·  临时授权给刚才选中的空闲 DSH 会话，退出悬浮窗后失效。')
+    console.log('1  查看控件和读取文字    2  模型规划与操作（可能计费）    3  合成窗口区域识别')
+    const mode=await ask('输入模式编号，回车取消  ')
+    if (!['1','2','3'].includes(mode)) return
+    const args=mode==='2'?['--goal','--actions']:mode==='3'?['--ocr']:[]
+    if (mode==='1') console.log('只读模式。填写、点击两项请按回车跳过。')
+    console.log('输入 SAVE 会加载本次临时授权。请在 170 秒内完成，避免选择敏感窗口。')
+    const patch=await configure(choices(),ask,console.log,inspectChoice,stop.signal,args)
+    if (!patch) return
+    const {flow}=JSON.parse(patch)[0].insert[0].config
+    if (mode==='1' && (flow.set.length || flow.click.length)) throw Error('read_only')
+    await publish(patch,stop.signal,process.cwd())
+  } catch (error) {
+    if (!stop.signal.aborted) {
+      console.log(error.message==='read_only'?'只读模式不能授权填写或点击。':'配置失败，请检查窗口是否可访问、编号和授权是否有效。')
+      await ask('没有启用授权。按回车关闭  ')
+    }
+  } finally {
+    clearTimeout(timer)
+    io.close()
+  }
+}
+main().catch(()=>{process.exitCode=1})
