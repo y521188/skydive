@@ -39,6 +39,8 @@ test('account row button opens normally and reserves selection for an explicit a
   assert.equal(view.node.tag,'button')
   await view.node.props.onClick({stopPropagation(){}})
   assert.deepEqual(sent.slice(0,3),['/skydive-panel','show','session-1'])
+  await view.node.props.onClick({stopPropagation(){}})
+  assert.deepEqual(sent.slice(0,3),['/skydive-panel','restore','ticket'])
   current='session-2'
   changed()
   assert.deepEqual(sent.slice(0,3),['/skydive-panel','detach','ticket'])
