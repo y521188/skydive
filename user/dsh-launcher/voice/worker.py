@@ -55,6 +55,7 @@ class Session:
         self.pending = asyncio.Queue(maxsize=1)
         self.busy = False
         self.executor = None
+        self.brain = None
 
     def stop(self):
         self.kill.trigger("stop")
@@ -66,18 +67,23 @@ class Session:
         elif not self.kill.stopped and text.strip() and not self.busy and self.pending.empty():
             self.pending.put_nowait(text)
 
-    async def run_tasks(self, brain):
+    async def run_tasks(self, create_brain):
         while not self.kill.stopped:
             text = await self.pending.get()
             if self.kill.stopped:
                 return
             self.busy = True
             status("working")
+            tasks = TaskStore()
             try:
-                result = await brain.run(text)
+                self.brain = create_brain(tasks)
+                self.brain.note_task_id = tasks.add(text, activate=True).id
+                result = await self.brain.run(text)
                 if result.error:
                     raise RuntimeError("planner failed")
             finally:
+                self.brain = None
+                tasks.close()
                 self.busy = False
             if not self.kill.stopped:
                 status("listening")
@@ -111,29 +117,30 @@ class Session:
                            jpeg_quality=cfg.jpeg_quality, gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
                            on_capture_lost=self.stop)
         self.executor = Executor(make_input_backend(True), self.clock, self.kill, live=True)
-        gate = SafetyGate(decider, live=True, platform="windows", mode="mutating",
+        def create_brain(tasks):
+            gate = SafetyGate(decider, live=True, platform="windows", mode="mutating",
                           confirmations=True, fast_path=False)
-        tasks = TaskStore()
-        brain = Brain(provider=provider, decider=decider, ring=ring, executor=self.executor,
+            return Brain(provider=provider, decider=decider, ring=ring, executor=self.executor,
                       gate=gate, clock=self.clock, tasks=tasks, killswitch=self.kill,
-                      cursor=cursor_position, printer=lambda *_: None,
+                      cursor=cursor_position, user_idle=monitor.idle_for, printer=lambda *_: None,
                       config=BrainConfig(dry_run=False, platform="windows", draw=False,
                                          max_turns=cfg.turns_for("drive"), max_seconds=cfg.max_seconds,
                                          max_tokens=cfg.max_tokens, frames_per_turn=cfg.frames_per_turn))
         def interrupt(kind, keycode, at):
-            self.loop.call_soon_threadsafe(brain.interrupt, "user "+kind, keycode, at)
+            brain = self.brain
+            if brain is not None:
+                self.loop.call_soon_threadsafe(brain.interrupt, "user "+kind, keycode, at)
         monitor = UserInputMonitor(self.kill, on_user_input=interrupt, on_kill=self.stop)
         jobs = []
         try:
             monitor.start()
             if monitor.error or self.kill.stopped:
                 raise RuntimeError("stop monitor unavailable")
-            brain.user_idle = monitor.idle_for
             capture.start()
             if not await ring.wait_first(timeout=5) or self.kill.stopped:
                 raise RuntimeError("screen unavailable")
             jobs = [asyncio.create_task(coro) for coro in
-                    (self.end.wait(), self.listen(stt), self.run_tasks(brain))]
+                    (self.end.wait(), self.listen(stt), self.run_tasks(create_brain))]
             done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
             for job in done:
                 job.result()
@@ -147,12 +154,13 @@ class Session:
             await asyncio.gather(*jobs, return_exceptions=True)
             monitor.stop()
             capture.stop()
-            tasks.close()
             await aclose_all()
 
 
 async def main():
     cfg = Config()
+    if cfg.base_url("deepseek") != "https://api.deepseek.com":
+        raise RuntimeError("unexpected model endpoint")
     if not cfg.api_key("deepseek"):
         status("missingKey")
         return
