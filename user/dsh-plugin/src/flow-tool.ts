@@ -108,7 +108,7 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
       if (region && text!=='OCR') throw Error('invalid_region')
       const discover = keys ? false : scope.kind === 'group' ? scope.discovery(text) :
         scope.kind === 'windows' && (scope.executable || scope.selection) && text === 'DISCOVER'
-      const bound = keys ? requester(ctx,call,nextStep+syntax) : undefined
+      const bound = keys ? requester(ctx,call,nextStep+syntax,stop) : undefined
       const checkWrite = () => {
         const mode = call.agent && ctx.get?.('permissionPresets')?.current(call.agent.session)
         if (!['workspace-write','danger-full-access'].includes(mode)) throw Error('native_write_denied')
@@ -171,16 +171,22 @@ function flowTool(ctx: FlowHost, config: Target, lifetime: AbortSignal, host: Ed
   }
 }
 
-function requester(ctx: FlowHost, call: Call, syntax: string) {
+function requester(ctx: FlowHost, call: Call, syntax: string, stop?: AbortController) {
   const selection = call.agent?.model?.current()
   if (!selection?.provider || !selection.model) throw Error('missing_model')
   const { provider, model, reasoningEffort } = selection
   const session=call.agent?.session
   const sessionId=session?.id
-  const check=()=>{
+  const verifySelection=()=>{
     const current=call.agent?.model?.current()
     if (current?.provider!==provider || current.model!==model || current.reasoningEffort!==reasoningEffort ||
         call.agent?.session.id!==sessionId || (!sessionId && session!==call.agent?.session)) throw Error('model_changed')
+  }
+  // A probe may already be awaiting Rust authorization while the model stream
+  // detects revocation. Cancel the shared task before any queued platform dispatch.
+  const check=()=>{
+    try { verifySelection() }
+    catch (error) { stop?.abort(); throw error }
   }
   const request=(text:string,signal:AbortSignal) => {
     signal.throwIfAborted()

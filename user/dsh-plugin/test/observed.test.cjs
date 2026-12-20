@@ -333,3 +333,33 @@ for (const failure of ['session','provider','malformed']) for (const immediate o
     assert.deepEqual(trace,['read','request','read',...(failure==='session'?['revoked']:[])])
   })
 }
+
+test('revocation during Rust probe authorization prevents the pending platform read',async t=>{
+  const pending=Promise.withResolvers(), session={id:'one'}, trace=[]
+  const cp=require('node:child_process'), spawn=cp.spawn
+  t.mock.method(cp,'spawn',(file,...args)=>{
+    const child=spawn(file,...args)
+    if (!file.endsWith('skydive-exec.exe')) return child
+    const write=child.stdin.write.bind(child.stdin)
+    child.stdin.write=(frame,...rest)=>{
+      const sent=write(frame,...rest)
+      if (JSON.parse(frame).step===1) pending.resolve()
+      return sent
+    }
+    return child
+  })
+  t.mock.method(require('../dist/windows-flow'),'windowsFlow',(_,chunks,signal)=>
+    runFlow(chunks,async ([op])=>{ trace.push(op);return 'old' },signal))
+  const tool=register(scope,async function*(){
+    trace.push('request')
+    await pending.promise
+    try {
+      session.id='two'
+      yield {type:'text-delta',index:0,text:'['}
+    } finally {session.id='one'}
+  })
+  const agent={session,model:{current:()=>({provider:'offline',model:'test'})}}
+  const error=await tool.execute({goal:'Save'},{agent,signal:signal()}).catch(e=>e)
+  assert.deepEqual(trace,['read','request'])
+  assert.match(error.message,/flow_cancelled: 1 verified, no_pending_write: do not retry \[validation\]/)
+})
