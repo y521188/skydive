@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+part 'speech.dart';
 part 'task.dart';
 
 const host = MethodChannel('skydive/panel');
@@ -43,15 +44,20 @@ class _PanelState extends State<Panel> {
   final sample = TextEditingController();
   final focus = FocusNode();
   bool pressed = false, asked = false, copied = false;
+  bool voiceControl = false;
   bool get available => widget.flags & 2 != 0;
-  bool get matched => asked && sample.text.contains('你好');
+  bool get matched => asked && _matchesPhrase(sample.value, '你好');
   String hint = '';
 
   @override
   void initState() {
     super.initState();
+    sample.addListener(() {
+      if (mounted && page == View.speech) setState(() {});
+    });
     if (widget.flags & 4 != 0) {
       task.addListener(() {
+        if (!task.canStop) voiceControl = false;
         if (mounted) setState(() {});
       });
       task.start();
@@ -100,11 +106,16 @@ class _PanelState extends State<Panel> {
   }
 
   void dictate() {
+    if (page == View.speech) sample.clear();
     focus.requestFocus();
     setState(() {
       asked = true;
       hint = '请按 Win + H 开启 Windows 听写';
     });
+  }
+
+  void toggleControl() {
+    if (task.canStop) setState(() => voiceControl = !voiceControl);
   }
 
   Future<void> copy() async {
@@ -332,7 +343,6 @@ class _PanelState extends State<Panel> {
               TextField(
                 focusNode: focus,
                 controller: sample,
-                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   filled: true,
                   fillColor: Colors.white,
