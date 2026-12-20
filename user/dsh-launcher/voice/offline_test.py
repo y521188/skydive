@@ -18,6 +18,34 @@ from PIL import Image
 
 
 class Offline(unittest.IsolatedAsyncioTestCase):
+    async def test_no_endpoint_override(self):
+        with patch.dict(os.environ, {"FREEFALL_DEEPSEEK_BASE_URL":"https://example.org"}):
+            with patch.object(w, "consent") as prompt:
+                with self.assertRaises((RuntimeError, ValueError)):
+                    await w.main()
+                prompt.assert_not_called()
+
+    async def test_fresh_brain_and_task_for_each_utterance(self):
+        s = w.Session()
+        records = []
+        def factory(tasks):
+            class Brain:
+                async def run(self, text):
+                    records.append((self, tasks, tasks.active().id, text))
+                    if len(records)==1:
+                        asyncio.get_running_loop().call_soon(s.spoken, "second")
+                    else:
+                        s.stop()
+                    return MagicMock(error=None)
+            return Brain()
+        s.spoken("first")
+        with patch.object(w, "status"):
+            await asyncio.wait_for(s.run_tasks(factory), 2)
+        self.assertEqual([r[3] for r in records], ["first","second"])
+        self.assertIsNot(records[0][0],records[1][0])
+        self.assertIsNot(records[0][1],records[1][1])
+        self.assertIsNone(s.brain)
+
     async def test_missing_key_never_opens_devices(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(w, "consent") as prompt:
             with patch.object(w, "status") as status:
