@@ -7,7 +7,8 @@ class TaskLink extends ChangeNotifier {
   int _id = 0;
   bool stopRequested = false;
   String mode = 'offline', session = '', state = 'idle', detail = '';
-  bool get busy => const {'sending', 'running', 'stopping'}.contains(state);
+  bool get canStop => state == 'sending' || state == 'running';
+  bool get busy => canStop || state == 'stopping';
   String get help => switch (mode) {
     'needsModel' => '目标模式缺少模型。请在 DSH 选择模型，退出输入条后重新打开。',
     'lost' => '会话连接已断开。请核对当前会话，从托盘退出输入条后重新打开。',
@@ -81,7 +82,7 @@ class TaskLink extends ChangeNotifier {
   }
 
   void stop() {
-    if (!busy || state == 'stopping') return;
+    if (!canStop) return;
     stopRequested = true;
     state = 'stopping';
     _deadline?.cancel();
@@ -159,32 +160,52 @@ extension _TaskCard on _PanelState {
       'unverified' => '规划已结束，目标待核对',
       _ => task.stopRequested ? '已请求停止，结果未知' : '结果未知，请先核对',
     };
+    if (task.busy) return runningCard(title);
     final denied = task.state == 'invalid' || task.state == 'denied';
-    final message = task.busy
-        ? '按 Esc 或点击停止。已派发的操作可能生效。'
-        : denied
+    final message = denied
         ? '未派发。请检查当前会话、授权和指令格式。'
         : task.detail.isNotEmpty
         ? '以下内容来自目标窗口，仅供核对。'
         : '未能确认最终状态，请勿重复提交。';
     return (
-      task.busy ? Icons.hourglass_top : Icons.receipt_long,
+      Icons.receipt_long,
       '任务状态',
       title,
       message,
-      task.busy
-          ? const LinearProgressIndicator()
-          : SingleChildScrollView(child: SelectableText(task.detail)),
+      SingleChildScrollView(child: SelectableText(task.detail)),
       line([
-        if (task.busy)
-          action('停止', task.state == 'stopping' ? null : task.stop)
-        else ...[
-          link('返回编辑', () => show(View.bar)),
-          action('新任务', () {
-            draft.clear();
-            show(View.bar);
-          }),
-        ],
+        link('返回编辑', () => show(View.bar)),
+        action('新任务', () {
+          draft.clear();
+          show(View.bar);
+        }),
+      ]),
+    );
+  }
+
+  (IconData, String, String, String, Widget, Widget) runningCard(String title) {
+    final message = voiceControl
+        ? '按 Win + H 听写（可能联网，请自行关闭）。说“停止”或输入新指令。已派发操作可能生效。'
+        : task.canStop
+        ? '按 Esc 或点击停止。已派发的操作可能生效。'
+        : '正在等待结果。已派发的操作可能生效。';
+    return (
+      Icons.hourglass_top,
+      '任务状态',
+      title,
+      message,
+      voiceControl
+          ? _SpeechCommand(
+              onStop: (replacement) {
+                if (!voiceControl || !task.canStop) return;
+                if (replacement != null) draft.text = replacement;
+                task.stop();
+              },
+            )
+          : const LinearProgressIndicator(),
+      line([
+        if (task.canStop) link(voiceControl ? '退出语音控制' : '语音控制', toggleControl),
+        action('停止', task.canStop ? task.stop : null),
       ]),
     );
   }
