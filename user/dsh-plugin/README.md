@@ -201,7 +201,9 @@ dsh headless --patch $patch --permission-mode read-only '只调用一次 skydive
 
 只在受信任的测试会话启用。给 flow 增加同级配置 `"windowsGoal":{"observe":["state"]}`。从已授权 read 中指定 1 至 3 个键，覆盖按钮的所有结果键。多窗可指定 `["src_state","dst_state"]`。不要同时开启 streamPlan。工具输入改成 goal，例如「将 topic 填成 A42，点击一次 save，确认 state」。该选项会把目标、动作范围和所选读数交给 DSH 当前模型，最多增加四次规划调用。只需固定操作时可使用下方本地模式。
 
-每轮观察后生成一行指令，最多三条模型动作和一轮结束确认。写入前再次读取指定控件，若与本轮观察不同，停止写入，只允许有限次重新读取。planner.status 为 observation_changed 时请手动检查，planner_stopped 表示模型结束。两者都不能当成业务目标已完成的证明，需查看 steps 中的实际读回。部分操作可能在流结束前已生效，不要重试。planner.rounds 中的用量仅包含宿主提供的字段，elapsedMs 包括流中动作耗时。删除 windowsGoal 后重启恢复 plan。
+每轮观察后生成一行指令，最多三条模型动作和一轮结束确认。前三轮等待完整指令时，每等待 500 毫秒就按顺序复查一个指定键，直到本轮的额外读取预算用完。复查走同一任务，按 32 步上限为每轮观察、写前复核和动作预留步数。采样之间仍可能漏掉短暂变化，写入前始终再次核对全部指定键。
+
+若复查或写前读数与本轮开头不同，丢弃旧指令，剩余轮次只允许观察。复查发现变化时会请求取消尚未给出完整指令的模型流，迟到的结果不会执行。planner.status 为 observation_changed 时请手动检查，planner_stopped 表示模型结束。两者都不能当成业务目标已完成的证明，需查看 steps 中的实际读回。部分操作可能在流结束前已生效，不要重试。planner.rounds 中的用量仅包含宿主提供的字段，取消的调用仍可能计费，elapsedMs 包括流中动作耗时。删除 windowsGoal 后重启恢复 plan。
 
 在插件源码目录可运行 `node test/flow-host.cjs "$exe" . --native --observed`，将 --native 改为 --group 复测跨窗。两者使用离线模型替身。
 
