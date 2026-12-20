@@ -7,7 +7,7 @@ const { createInterface } = require('node:readline')
 const { once } = require('node:events')
 const { openWindow } = require('../dist/windows-flow')
 
-async function verify(exe, nativeTitle) {
+async function verify(exe, nativeTitle, byPath=false) {
   const title = 'Skydive focus ' + process.pid
   const signal = AbortSignal.timeout(20000)
   const app = spawn(exe,[title],{windowsHide:true,stdio:['ignore','pipe','inherit']})
@@ -18,7 +18,7 @@ async function verify(exe, nativeTitle) {
   let session
   try {
     assert.equal((await once(lines,'line',{signal}))[0],'ready')
-    const scope = {kind:'windows', pid:app.pid, title, nativeTitle,
+    const scope = {kind:'windows', ...(byPath ? {executable:exe} : {pid:app.pid}), title, nativeTitle,
       set:['topic'], read:['topic','state'], click:[{key:'save',check:'state',equals:'done'}]}
     session = openWindow(scope,signal)
     assert.equal(await session.send(['read','topic']),'')
@@ -46,6 +46,7 @@ test('UIA writes never request focus on a background WPF edit or button', async 
   try {
     await verify(exe, true)
     await verify(exe, false)
+    await verify(exe, false, true)
   } finally {
     unlinkSync(exe)
   }
