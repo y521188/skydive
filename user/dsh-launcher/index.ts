@@ -35,6 +35,16 @@ export function apply(ctx:Host) {
       {ok:true,value:current.clientLease.challenge}:denied
     if(method==='confirm' && typeof data==='string') return current?.clientLease.confirm(data)?ok:denied
     if(method==='detach' && data===current?.clientLease.id && current) { clear(); return ok }
+    // A session id cannot resume a grant. A lost detach or lost first reply
+    // must not let a fresh renderer obtain the previous panel's lease.
+    if(method==='restore'){
+      if(!current || data!==current.clientLease.id || !current.clientLease.renew(data)) return denied
+      data=current.task.session
+      method='show'
+    } else if(method==='show' && current && data===current.task.session) {
+      clear()
+      return denied
+    }
     if(setup || (method!=='show' && method!=='choose') ||
        (data!==true && (typeof data!=='string'||!/^[-A-Za-z0-9_.:]{1,160}$/.test(data)))) return denied
     let host:Parameters<typeof link>[0]=ctx

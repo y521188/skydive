@@ -6,9 +6,32 @@ import {pick} from './dist/picker.js'
 import {selectedHost} from './dist/selected.js'
 import {bind} from './dist/session.js'
 import {apply} from './dist/index.js'
+import cp from 'node:child_process'
+import {EventEmitter} from 'node:events'
+import {syncBuiltinESMExports} from 'node:module'
 
 const flow={kind:'windows',selection:{},set:[],click:[]}
 const config={flow,windowsGoal:{observe:['E1']}}
+test('show after a lost detach or lost first reply cannot obtain the old lease', {skip:process.platform!=='win32'},async t=>{
+  const mock=t.mock.method(cp,'spawn',()=>{
+    const child=Object.assign(new EventEmitter(),{unref(){}})
+    queueMicrotask(()=>child.emit('spawn'))
+    return child
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{mock.mock.restore();syncBuiltinESMExports()})
+  let rpc
+  const agent={session:{id:'s'},status:'idle'}
+  apply({agents:{get:()=>agent},tools:{get:()=>undefined},connection:{rpc:{handle:(_,fn)=>{rpc=fn}}}})
+  const call=(method,id)=>rpc(method,id,new AbortController().signal,{principal:{kind:'owner'}})
+  const {value:key}=await call('show','s')
+  assert.equal(typeof key,'string')
+  assert.equal((await call('restore','stale')).ok,false)
+  assert.equal((await call('restore',key)).value,key)
+  assert.equal((await call('show','s')).ok,false)
+  assert.equal((await call('renew',key)).ok,false)
+  assert.equal((await call('restore',key)).ok,false)
+})
 test('cancelling the active wizard interrupts its wait and discards a racing SAVE',async()=>{
   const controller=new AbortController()
   let dir
