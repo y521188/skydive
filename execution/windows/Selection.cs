@@ -86,10 +86,9 @@ partial class Uia {
         foreach (string key in refs.Keys) {
             var el = Control(window, key);
             if (el == null) throw new InvalidOperationException();
-            var info = el.Current;
-            string name = info.Name;
+            string name = el.CurrentName;
             if (name.Length > 160) throw new InvalidOperationException();
-            controls.Add(new { id = key, name, type = info.ControlType.ProgrammaticName });
+            controls.Add(new { id = key, name, type = ControlType.LookupById(el.CurrentControlType).ProgrammaticName });
         }
         Locate();
         Console.WriteLine(json.Serialize(new { controls, truncated = false }));
