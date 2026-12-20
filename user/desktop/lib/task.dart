@@ -14,7 +14,7 @@ class TaskLink extends ChangeNotifier {
     _ =>
       session.isEmpty
           ? '未连接 DSH 会话，请从账号旁的图标启动。也可手动复制。'
-          : '当前会话没有可用的 skydive_flow，请先配置授权窗口。也可手动复制。',
+          : '当前会话缺少 skydive_flow。请从托盘退出输入条，再右键单击 DSH 账号旁的双折线图标选择窗口。',
   };
   bool get connected => mode == 'goal' || mode == 'plan';
 
