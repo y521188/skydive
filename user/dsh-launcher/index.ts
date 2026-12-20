@@ -1,6 +1,8 @@
 import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {link} from './link.js'
+import {pick} from './picker.js'
+import {selectedHost} from './selected.js'
 
 const exe=fileURLToPath(new URL('../runtime/skydive.exe',import.meta.url))
 export const inject=['connection','webServer']
@@ -15,14 +17,17 @@ const denied:Reply={ok:false,error:{code:'skydive/denied',message:'无法启动'
 const ok:Reply={ok:true,value:null}
 export function apply(ctx:Host) {
   let current:ReturnType<typeof link>|undefined
+  let setup:{session:string;cancel:AbortController}|undefined
   function clear() {
+    setup?.cancel.abort()
     current?.close()
     current=undefined
   }
   ctx.effect?.(()=>clear)
-  ctx.on?.('session/disposed',s=>{if(s.id===current?.task.session) clear()})
+  const owns=(id:string)=>id===current?.task.session || id===setup?.session
+  ctx.on?.('session/disposed',s=>{if(owns(s.id)) clear()})
   ctx.on?.('session/event',(s,e)=>{
-    if(s.id===current?.task.session && e?.type==='model/selection') clear()
+    if(owns(s.id) && e?.type==='model/selection') clear()
   })
   ctx.connection.rpc.handle('/skydive-panel',async(method,data,signal,peer)=>{
     if (peer?.principal?.kind!=='owner'||signal.aborted||process.platform!=='win32') return denied
@@ -30,11 +35,38 @@ export function apply(ctx:Host) {
       {ok:true,value:current.clientLease.challenge}:denied
     if(method==='confirm' && typeof data==='string') return current?.clientLease.confirm(data)?ok:denied
     if(method==='detach' && data===current?.clientLease.id && current) { clear(); return ok }
-    if(method!=='show' || (data!==true && (typeof data!=='string'||!/^[-A-Za-z0-9_.:]{1,160}$/.test(data)))) return denied
+    // A session id cannot resume a grant. A lost detach or lost first reply
+    // must not let a fresh renderer obtain the previous panel's lease.
+    if(method==='restore'){
+      if(!current || data!==current.clientLease.id || !current.clientLease.renew(data)) return denied
+      data=current.task.session
+      method='show'
+    } else if(method==='show' && current && data===current.task.session) {
+      clear()
+      return denied
+    }
+    if(setup || (method!=='show' && method!=='choose') ||
+       (data!==true && (typeof data!=='string'||!/^[-A-Za-z0-9_.:]{1,160}$/.test(data)))) return denied
+    let host:Parameters<typeof link>[0]=ctx
+    if(method==='choose'){
+      if(current || typeof data!=='string') return denied
+      const agent=ctx.agents?.get(data)
+      if(!agent || agent.status!=='idle' || ctx.tools?.get('skydive_flow',agent)) return denied
+      const model=JSON.stringify(agent.model?.current())
+      setup={session:data,cancel:new AbortController()}
+      const stop=AbortSignal.any([signal,setup.cancel.signal,AbortSignal.timeout(180000)])
+      try {
+        const config=await pick(stop)
+        if(!config || stop.aborted || ctx.agents.get(data)!==agent || agent.status!=='idle' ||
+           model!==JSON.stringify(agent.model?.current()) || ctx.tools.get('skydive_flow',agent)) return denied
+        host=selectedHost(ctx,data,config)
+      } catch {return denied}
+      finally {setup=undefined}
+    }
     if(current && current.task.session!==data) clear()
     let child
     if(!current && typeof data==='string' && ctx.agents?.get(data) && typeof ctx.tools?.get==='function') {
-      const panel=current=link(ctx,data)
+      const panel=current=link(host,data)
       child=panel.child
       child.once('exit',()=>{if(current===panel)clear()})
     } else {
