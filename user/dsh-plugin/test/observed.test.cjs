@@ -297,3 +297,39 @@ test('a complete command arriving during a probe cannot race cancellation, failu
     assert.deepEqual(commands,Array(reason==='changed'?3:2).fill(['read','state']))
   }
 })
+
+for (const failure of ['session','provider','malformed']) for (const immediate of [true,false]) {
+  test('probe drift preserves '+failure+' failure, immediate readback: '+immediate,async t=>{
+    t.mock.method(require('node:timers/promises'),'setTimeout',async()=>{})
+    const ready=Promise.withResolvers(), active=signal()
+    const session={id:'one'}, trace=[]
+    let first
+    const plan=observedPlan('Save',['state'],async function*(msg,signal){
+      trace.push('request')
+      if (JSON.parse(msg).readOnly) return yield* reply(done)
+      first=signal
+      await ready.promise
+      try {
+        if (failure==='provider') throw Error('unavailable')
+        if (failure==='session') session.id='two'
+        yield {type:'text-delta',index:0,text:failure==='malformed'?'!\n':'['}
+      } finally { session.id='one' }
+    },active,()=>{
+      if (session.id!=='one') {
+        trace.push('revoked')
+        throw Error('model_changed')
+      }
+    })
+    const run=runFlow(plan,async ([op])=>{
+      trace.push(op)
+      if (trace.length===1) return 'old'
+      ready.resolve()
+      if (!immediate) await new Promise(resolve=>setImmediate(resolve))
+      return 'changed'
+    },active)
+    await assert.rejects(run,/flow_rejected: 2 verified, no_pending_write: do not retry \[input\]/)
+    assert.equal(first.aborted,true)
+    assert.equal(session.id,'one')
+    assert.deepEqual(trace,['read','request','read',...(failure==='session'?['revoked']:[])])
+  })
+}
