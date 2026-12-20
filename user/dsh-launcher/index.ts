@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {voiceControl} from './voice.js'
 import {link} from './link.js'
 import {pick} from './picker.js'
 import {selectedHost} from './selected.js'
@@ -23,7 +24,8 @@ export function apply(ctx:Host) {
     current?.close()
     current=undefined
   }
-  ctx.effect?.(()=>clear)
+  const voice=voiceControl()
+  ctx.effect?.(()=>()=>{voice.dispose();clear()})
   const owns=(id:string)=>id===current?.task.session || id===setup?.session
   ctx.on?.('session/disposed',s=>{if(owns(s.id)) clear()})
   ctx.on?.('session/event',(s,e)=>{
@@ -31,6 +33,11 @@ export function apply(ctx:Host) {
   })
   ctx.connection.rpc.handle('/skydive-panel',async(method,data,signal,peer)=>{
     if (peer?.principal?.kind!=='owner'||signal.aborted||process.platform!=='win32') return denied
+    if(['voiceStart','voiceStop','voicePoll'].includes(method)){
+      if(method==='voiceStart' && (current || setup)) return {ok:true,value:'busy'}
+      try {return {ok:true,value:voice.call(method,data)}} catch {return denied}
+    }
+    if(voice.active) return denied
     if(method==='renew' && typeof data==='string') return current?.clientLease.renew(data)?
       {ok:true,value:current.clientLease.challenge}:denied
     if(method==='confirm' && typeof data==='string') return current?.clientLease.confirm(data)?ok:denied
