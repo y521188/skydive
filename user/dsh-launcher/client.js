@@ -13,6 +13,14 @@ window.__ModuleLoader__.load({
         return active.length===1 ? active[0].id : true
       }
       let selectedId, ticket, timer, opening, generation=0
+      let voice, poll, revision=0
+      const route='/skydive-panel'
+      function releaseVoice() {
+        const id=voice
+        voice=undefined
+        clearTimeout(poll)
+        if(id) void ctx.connection.rpc.call(route,'voiceStop',id,AbortSignal.timeout(2500)).catch(()=>{})
+      }
       function detach() {
         generation++
         opening?.abort()
@@ -25,12 +33,13 @@ window.__ModuleLoader__.load({
       }
       ctx.effect?.(()=>{
         const stop=ctx.sessions?.list?.subscribe(()=>{ if (selectedId!==selected()) detach() })
-        return ()=>{stop?.();detach()}
+        return ()=>{stop?.();detach();releaseVoice()}
       })
       function Launcher() {
         const [anchor, setAnchor] = React.useState(null)
         const [status, setStatus] = React.useState('ready')
         const [over, hover] = React.useState(false)
+        React.useEffect(()=>releaseVoice,[])
         React.useEffect(() => {
           if (!createPortal) return
           const selector = '[class*="settingsArea"] :is([class*="triggerRow"], .bt-settings-row)'
@@ -46,8 +55,40 @@ window.__ModuleLoader__.load({
           return () => watcher.disconnect()
         }, [])
 
+        async function control(method) {
+          if (method==='voiceStart') {
+            if (voice || opening) return
+            if (ticket) return setStatus('active')
+            voice=crypto.randomUUID()
+          }
+          const id=voice
+          if (!id) return
+          clearTimeout(poll)
+          const attempt=++revision
+          if(method==='voiceStart') setStatus('starting')
+          if(method==='voiceStop') setStatus('stopping')
+          try {
+            const result=await ctx.connection.rpc.call(route,method,id,AbortSignal.timeout(3000))
+            if(voice!==id) return
+            if(attempt!==revision) return
+            const state=result.ok?result.value:'error'
+            if(['starting','listening','working','stopping'].includes(state)) {
+              setStatus(state)
+              clearTimeout(poll)
+              poll=setTimeout(()=>control('voicePoll'),1000)
+              return
+            }
+            voice=undefined
+            setStatus(state==='idle'?'ready':state==='missingKey'?'missingKey':state==='busy'?'active':'error')
+          } catch {
+            if(voice===id && revision===attempt) {releaseVoice();setStatus('error')}
+          }
+        }
+
         async function open(event, choose=event.shiftKey) {
           event.stopPropagation()
+          if (voice) return control('voiceStop')
+          if (event.altKey && !choose) return control('voiceStart')
           if (opening) return
           if (ticket && selectedId!==selected()) detach()
           if (choose && ticket) return setStatus('active')
@@ -95,7 +136,13 @@ window.__ModuleLoader__.load({
         }
 
         const title = ({
-          ready:'打开 Skydive · 右键或 Shift + 单击选择授权窗口',
+          ready:'打开 Skydive · 右键选窗 · Alt + 单击开启 Freefall 语音与屏幕控制',
+          starting:'等待本机授权或设备启动 · 单击取消',
+          listening:'Freefall 正在监听并读取屏幕 · 单击停止，或连按两次 Esc',
+          working:'Freefall 正在操作桌面 · 单击停止，或连按两次 Esc',
+          stopping:'正在停止 Freefall，等待进程退出',
+          missingKey:'未启动。请设置 DEEPSEEK_API_KEY 环境变量并重启 DSH',
+          error:'无法确认 Freefall 状态。请连按两次 Esc 并检查设备及模型配置',
           busy:'正在打开 Skydive，请查看本机窗口',
           session:'请先打开一个 DSH 会话，再右键选择窗口',
           active:'请先从托盘退出 Skydive，再右键选择窗口',
@@ -110,10 +157,11 @@ window.__ModuleLoader__.load({
           style: {
             display: 'grid', placeItems: 'center', width: 36, height: 36, flex: '0 0 36px',
             border: 0, borderRadius: 12, padding: 0, cursor: 'pointer', color: 'inherit',
-            background: over ? 'color-mix(in srgb,currentColor 10%,transparent)' : 'transparent',
+            background: voice ? '#b62d38' : over ? 'color-mix(in srgb,currentColor 10%,transparent)' : 'transparent',
             opacity: status === 'busy' ? .5 : 1, WebkitAppRegion: 'no-drag'
           }
-        }, ['active','session','failed','cancelled'].includes(status) ? '!' : h('svg', {
+        }, voice ? h('span',{style:{background:'white',width:13,height:13,borderRadius:3}}) :
+        ['active','session','failed','cancelled','missingKey','error'].includes(status) ? '!' : h('svg', {
           width: 23, height: 23, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true
         }, h('circle', {cx:12,cy:12,r:10.5,fill:'currentColor',opacity:.12}),
         h('path', {d:'M6 8l6 4 6-4M6 12l6 4 6-4',stroke:'currentColor',
