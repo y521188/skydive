@@ -13,11 +13,11 @@ partial class Uia {
     sealed class InputChangedException : Exception {}
 
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    static readonly Dictionary<string, AutomationElement> seen = new Dictionary<string, AutomationElement>();
+    static readonly Dictionary<string, IUIAutomationElement> seen = new Dictionary<string, IUIAutomationElement>();
     // A session is scoped to one task and window. Do not trust a past
     // SetValue readback once control has returned to the application.
     static readonly Dictionary<string, string> inputs = new Dictionary<string, string>();
-    static AutomationElement window;
+    static IUIAutomationElement window;
     static int pid;
     static string title;
     static string executable;
@@ -31,28 +31,59 @@ partial class Uia {
         }
     }
 
-    static AutomationElement Locate() {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
+
+    // A desktop-wide UIA FindAll can block on unrelated providers. Narrow the
+    // candidate HWNDs first, retaining the exact UIA title and executable checks.
+    static List<IntPtr> Candidates() {
+        var owners = new HashSet<int>();
+        if (executable == null) owners.Add(pid);
+        else {
+            var name = System.IO.Path.GetFileNameWithoutExtension(executable);
+            foreach (var proc in Process.GetProcessesByName(name))
+                using (proc) owners.Add(proc.Id);
+        }
+        var handles = new List<IntPtr>();
+        var cls = new StringBuilder(256);
+        if (!EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
+            int owner;
+            if (GetWindowThreadProcessId(hwnd, out owner) == 0) return false;
+            if (owners.Contains(owner) ||
+                (GetClassName(hwnd, cls, cls.Capacity) > 0 && cls.ToString() == "ApplicationFrameWindow"))
+                handles.Add(hwnd);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException();
+        return handles;
+    }
+
+    static IUIAutomationElement Locate() {
         if (nativeTitle) return LocateNative();
-        var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
-            new PropertyCondition(AutomationElement.NameProperty, title));
-        AutomationElement selected = null;
-        foreach (AutomationElement item in windows) {
+        IUIAutomationElement selected = null;
+        foreach (var hwnd in Candidates()) {
+            var item = client.ElementFromHandle(hwnd);
+            if (item.CurrentName != title) continue;
+            if (item.CurrentNativeWindowHandle != hwnd || item.CurrentProcessId != Owner(hwnd))
+                throw new InvalidOperationException();
+            var desktop = client.get_RawViewWalker().GetParentElement(item);
+            if (desktop == null || !client.CompareElements(desktop, client.GetRootElement()))
+                throw new InvalidOperationException();
             var candidate = item;
-            if (item.Current.ClassName == "ApplicationFrameWindow") {
+            if (item.CurrentClassName == "ApplicationFrameWindow") {
                 // The frame belongs to ApplicationFrameHost. Bind only the app's
                 // own uniquely titled CoreWindow, never the shared shell process.
-                var cores = item.FindAll(TreeScope.Children, new PropertyCondition(
-                    AutomationElement.ClassNameProperty, "Windows.UI.Core.CoreWindow"));
-                if (cores.Count != 1 || cores[0].Current.Name != title || item.Current.IsOffscreen)
+                var cores = item.FindAll(TreeScope.Children,
+                    client.CreatePropertyCondition(AutomationElement.ClassNameProperty.Id, "Windows.UI.Core.CoreWindow"));
+                if (cores.get_Length() != 1 || cores.GetElement(0).CurrentName != title || item.CurrentIsOffscreen)
                     throw new InvalidOperationException();
-                candidate = cores[0];
+                candidate = cores.GetElement(0);
             }
-            if (!Matches(candidate.Current.ProcessId)) continue;
+            if (!Matches(candidate.CurrentProcessId)) continue;
             if (selected != null) throw new InvalidOperationException();
             selected = candidate;
         }
-        if (selected == null || selected.Current.IsOffscreen ||
-            (window != null && (selected.Current.ProcessId != pid || !Automation.Compare(window, selected))))
+        if (selected == null || selected.CurrentIsOffscreen ||
+            (window != null && (selected.CurrentProcessId != pid || !client.CompareElements(window, selected))))
             throw new InvalidOperationException();
         return selected;
     }
@@ -93,16 +124,15 @@ partial class Uia {
         return owner;
     }
 
-    static AutomationElement LocateNative() {
+    static IUIAutomationElement LocateNative() {
         IntPtr hwnd = UniqueCaption();
         int owner = Owner(hwnd);
         VerifySelection(hwnd, owner);
         if ((window != null && owner != pid) || !Matches(owner)) throw new InvalidOperationException();
-        var el = AutomationElement.FromHandle(hwnd);
-        var info = el.Current;
-        if (info.NativeWindowHandle != hwnd.ToInt32() || info.ProcessId != owner ||
-            info.ClassName == "ApplicationFrameWindow" || info.Name != title || info.IsOffscreen ||
-            (window != null && !Automation.Compare(window, el)) ||
+        var el = client.ElementFromHandle(hwnd);
+        if (el.CurrentNativeWindowHandle != hwnd || el.CurrentProcessId != owner ||
+            el.CurrentClassName == "ApplicationFrameWindow" || el.CurrentName != title || el.CurrentIsOffscreen ||
+            (window != null && !client.CompareElements(window, el)) ||
             UniqueCaption() != hwnd || Owner(hwnd) != owner) throw new InvalidOperationException();
         boundHandle = hwnd;
         return el;
@@ -110,75 +140,78 @@ partial class Uia {
 
     static void Discover() {
         if (refs != null) { DescribeSelection(); return; }
-        var walker = TreeWalker.ControlViewWalker;
+        var walker = client.get_ControlViewWalker();
         // Fetch only screening flags with the current node. Never prefetch
         // names, values or identifiers for an excluded node or its children.
-        var request = new CacheRequest { TreeScope = TreeScope.Element };
-        request.Add(AutomationElement.ProcessIdProperty);
-        request.Add(AutomationElement.ControlTypeProperty);
-        request.Add(AutomationElement.IsPasswordProperty);
-        request.Add(AutomationElement.IsOffscreenProperty);
-        var queue = new Queue<AutomationElement>();
+        var request = client.CreateCacheRequest();
+        request.put_TreeScope(TreeScope.Element);
+        request.AddProperty(AutomationElement.ProcessIdProperty.Id);
+        request.AddProperty(AutomationElement.ControlTypeProperty.Id);
+        request.AddProperty(AutomationElement.IsPasswordProperty.Id);
+        request.AddProperty(AutomationElement.IsOffscreenProperty.Id);
+        var queue = new Queue<IUIAutomationElement>();
         queue.Enqueue(window);
         var controls = new List<object>();
         int remaining = 128;
         while (queue.Count > 0 && remaining > 0) {
             var parent = queue.Dequeue();
-            for (var el = walker.GetFirstChild(parent, request); el != null;
-                 el = remaining > 0 ? walker.GetNextSibling(el, request) : null) {
+            for (var el = walker.GetFirstChildElementBuildCache(parent, request); el != null;
+                 el = remaining > 0 ? walker.GetNextSiblingElementBuildCache(el, request) : null) {
                 remaining--;
-                var info = el.Cached;
-                if (info.ProcessId != pid || info.ControlType == ControlType.Window ||
-                    info.ControlType == ControlType.TitleBar || info.IsPassword || info.IsOffscreen) continue;
+                var type = (int)el.GetCachedPropertyValue(AutomationElement.ControlTypeProperty.Id);
+                if ((int)el.GetCachedPropertyValue(AutomationElement.ProcessIdProperty.Id) != pid ||
+                    type == ControlType.Window.Id || type == ControlType.TitleBar.Id ||
+                    (bool)el.GetCachedPropertyValue(AutomationElement.IsPasswordProperty.Id) ||
+                    (bool)el.GetCachedPropertyValue(AutomationElement.IsOffscreenProperty.Id)) continue;
                 queue.Enqueue(el);
-                var id = el.Current.AutomationId;
+                var id = el.CurrentAutomationId;
                 if (String.IsNullOrEmpty(id) || id.Length > 48) continue;
-                var name = el.Current.Name;
+                var name = el.CurrentName;
                 if (name.Length > 160) continue;
-                controls.Add(new { id, name, type = info.ControlType.ProgrammaticName });
+                controls.Add(new { id, name, type = ControlType.LookupById(type).ProgrammaticName });
             }
         }
         Locate();
         Console.WriteLine(json.Serialize(new { controls, truncated = remaining == 0 }));
     }
 
-    static AutomationElement Control(AutomationElement root, string id) {
+    static IUIAutomationElement Control(IUIAutomationElement root, string id) {
         var reference = refs == null ? null : refs[id];
         var matches = root.FindAll(TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, reference == null ? id : reference[0]));
-        AutomationElement old;
+            client.CreatePropertyCondition(AutomationElement.AutomationIdProperty.Id, reference == null ? id : reference[0]));
+        IUIAutomationElement old;
         bool known = seen.TryGetValue(id, out old);
-        if (matches.Count == 0 && !known) return null;
-        if (matches.Count != 1) throw new InvalidOperationException();
-        var el = matches[0];
-        var parent = TreeWalker.RawViewWalker.GetParent(el);
-        while (parent != null && !Automation.Compare(parent, window)) {
-            if (parent.Current.ControlType == ControlType.Window || parent.Current.ProcessId != pid ||
-                (reference != null && (parent.Current.IsPassword || parent.Current.ControlType == ControlType.TitleBar)))
+        if (matches.get_Length() == 0 && !known) return null;
+        if (matches.get_Length() != 1) throw new InvalidOperationException();
+        var el = matches.GetElement(0);
+        var parent = client.get_RawViewWalker().GetParentElement(el);
+        while (parent != null && !client.CompareElements(parent, window)) {
+            if (parent.CurrentControlType == ControlType.Window.Id || parent.CurrentProcessId != pid ||
+                (reference != null && (parent.CurrentIsPassword || parent.CurrentControlType == ControlType.TitleBar.Id)))
                 throw new InvalidOperationException();
-            parent = TreeWalker.RawViewWalker.GetParent(parent);
+            parent = client.get_RawViewWalker().GetParentElement(parent);
         }
         if (parent == null) throw new InvalidOperationException();
-        if (known && !Automation.Compare(el, old)) throw new InvalidOperationException();
-        if (el.Current.ProcessId != pid || el.Current.IsPassword) throw new InvalidOperationException();
-        if (reference != null && (el.Current.ControlType.ProgrammaticName != reference[1] ||
-            (reference[2] != null && el.Current.Name != reference[2]))) throw new InvalidOperationException();
+        if (known && !client.CompareElements(el, old)) throw new InvalidOperationException();
+        if (el.CurrentProcessId != pid || el.CurrentIsPassword) throw new InvalidOperationException();
+        if (reference != null && (ControlType.LookupById(el.CurrentControlType).ProgrammaticName != reference[1] ||
+            (reference[2] != null && el.CurrentName != reference[2]))) throw new InvalidOperationException();
         seen[id] = el;
-        return el.Current.IsOffscreen ? null : el;
+        return el.CurrentIsOffscreen ? null : el;
     }
 
-    static string Read(AutomationElement root, string id, bool requireEdit = false) {
+    static string Read(IUIAutomationElement root, string id, bool requireEdit = false) {
         var el = Control(root, id);
         if (el == null) return null;
-        object value;
-        bool hasValue = el.TryGetCurrentPattern(ValuePattern.Pattern, out value);
-        if (requireEdit && (!hasValue || !el.Current.IsEnabled || el.Current.ControlType != ControlType.Edit))
+        var value = (IUIAutomationValuePattern)el.GetCurrentPattern(ValuePattern.Pattern.Id);
+        bool hasValue = value != null;
+        if (requireEdit && (!hasValue || !el.CurrentIsEnabled || el.CurrentControlType != ControlType.Edit.Id))
             throw new InvalidOperationException();
-        var text = hasValue ? ((ValuePattern)value).Current.Value : el.Current.Name;
+        var text = hasValue ? value.CurrentValue : el.CurrentName;
         // Character Map's RichEdit provider includes the final paragraph marker.
         // Strip exactly one CR here, never trim user input or other providers.
         var originalId = refs == null ? id : refs[id][0];
-        if (originalId == "104" && el.Current.ClassName == "RICHEDIT50W" && text != null &&
+        if (originalId == "104" && el.CurrentClassName == "RICHEDIT50W" && text != null &&
             text.EndsWith("\r", StringComparison.Ordinal)) {
             using (var proc = Process.GetProcessById(pid)) {
                 if (String.Equals(proc.MainModule.FileName, System.IO.Path.Combine(
@@ -192,11 +225,11 @@ partial class Uia {
 
     static object WritePattern(string op, string key) {
         var el = Active(key);
-        if (op == "click" && el.Current.ControlType == ControlType.Button)
-            return (InvokePattern)el.GetCurrentPattern(InvokePattern.Pattern);
-        if (op == "set" && el.Current.ControlType == ControlType.Edit) {
-            var value = (ValuePattern)el.GetCurrentPattern(ValuePattern.Pattern);
-            if (!value.Current.IsReadOnly) return value;
+        if (op == "click" && el.CurrentControlType == ControlType.Button.Id)
+            return ActionPattern<IUIAutomationInvokePattern>(el,InvokePattern.Pattern);
+        if (op == "set" && el.CurrentControlType == ControlType.Edit.Id) {
+            var value = ActionPattern<IUIAutomationValuePattern>(el,ValuePattern.Pattern);
+            if (value.get_CurrentIsReadOnly() == 0) return value;
         }
         throw new InvalidOperationException();
     }
@@ -216,9 +249,9 @@ partial class Uia {
         }
         var pattern = WritePattern(op, key);
         if (op == "click") {
-            ((InvokePattern)pattern).Invoke();
+            ((IUIAutomationInvokePattern)pattern).Invoke();
         } else if (op == "set") {
-            ((ValuePattern)pattern).SetValue(expected);
+            ((IUIAutomationValuePattern)pattern).SetValue(expected);
         } else throw new InvalidOperationException();
     }
 
@@ -279,8 +312,9 @@ partial class Uia {
             }
             title = binding[1];
             if (String.IsNullOrWhiteSpace(title)) return 1;
+            BindClient();
             window = Locate();
-            pid = window.Current.ProcessId;
+            pid = window.CurrentProcessId;
             if (binding.Length == 3 && binding[2] == "discover") {
                 Discover();
                 return 0;

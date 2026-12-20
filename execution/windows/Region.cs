@@ -57,8 +57,9 @@ partial class Uia {
         SelectBinding(binding);
         executable=binding[1];
         title=binding[2];
+        BindClient();
         window=Locate();
-        pid=window.Current.ProcessId;
+        pid=window.CurrentProcessId;
         VerifyClient(width,height);
         var bytes=Render(rect);
         try {
