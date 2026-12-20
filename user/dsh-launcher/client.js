@@ -49,6 +49,7 @@ window.__ModuleLoader__.load({
         async function open(event, choose=event.shiftKey) {
           event.stopPropagation()
           if (opening) return
+          if (ticket && selectedId!==selected()) detach()
           if (choose && ticket) return setStatus('active')
           if (choose && selected()===true) return setStatus('session')
           setStatus('busy')
@@ -58,11 +59,17 @@ window.__ModuleLoader__.load({
             clearInterval(timer)
             selectedId=selected()
             const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(choose?185000:6000)])
-            const result=await ctx.connection.rpc.call('/skydive-panel',choose?'choose':'show',selectedId,signal)
+            const method=choose?'choose':ticket?'restore':'show'
+            const result=await ctx.connection.rpc.call('/skydive-panel',method,ticket??selectedId,signal)
             if (generation!==attempt || selected()!==selectedId || signal.aborted) {
+              if (generation===attempt) detach()
               if (result.ok && typeof result.value==='string')
                 void ctx.connection.rpc.call('/skydive-panel','detach',result.value,AbortSignal.timeout(2000)).catch(()=>{})
               return setStatus('ready')
+            }
+            if (ticket && (!result.ok || result.value!==ticket)) {
+              detach()
+              return setStatus('failed')
             }
             if(result.ok && typeof result.value==='string'){
               ticket=result.value
@@ -81,7 +88,9 @@ window.__ModuleLoader__.load({
             }
             setStatus(result.ok ? 'ready' : choose ? 'cancelled' : 'failed')
           } catch {
-            setStatus(controller.signal.aborted?'ready':'failed')
+            const cancelled=controller.signal.aborted
+            if (generation===attempt) detach()
+            setStatus(cancelled?'ready':'failed')
           } finally {opening=undefined}
         }
 
