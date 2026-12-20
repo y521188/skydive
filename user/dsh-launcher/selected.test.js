@@ -9,6 +9,21 @@ import {apply} from './dist/index.js'
 
 const flow={kind:'windows',selection:{},set:[],click:[]}
 const config={flow,windowsGoal:{observe:['E1']}}
+test('cancelling the active wizard interrupts its wait and discards a racing SAVE',async()=>{
+  const controller=new AbortController()
+  let dir
+  const pending=pick(controller.signal,async(root,signal)=>{
+    dir=root
+    const stopped=new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    controller.abort()
+    await stopped
+    const folder=await mkdtemp(join(root,'skydive-choice-'))
+    const patch=JSON.stringify([{insert:[{id:'skydive-search',config}]}])
+    await writeFile(join(folder,'window.yml'),patch)
+  })
+  await assert.rejects(pending,{name:'AbortError'})
+  await assert.rejects(access(dir),{code:'ENOENT'})
+})
 test('consume one local wizard patch as data and delete it on success, failure or cancellation',async()=>{
   for(const mode of ['ok','invalid','abort','cancel']){
     let dir
